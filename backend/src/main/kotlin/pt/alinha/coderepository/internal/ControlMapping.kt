@@ -6,6 +6,8 @@ import pt.alinha.coderepository.internal.domain.CodeCheck
  * Which NIS2/QNRCS v1 controls (frameworks/nis2-qnrcs/v1/catalogue.yaml) each check is technical evidence for.
  * Deterministic and versioned (RNF05): every stored evidence row keeps the [VERSION] it was mapped with. Change
  * the mapping by bumping [VERSION], never by editing it in place. Moves into the catalogue with alinha#29.
+ * The PASS/FAIL thresholds live in the worker (README, "Where PASS and FAIL are decided"): changing one there also
+ * bumps [VERSION].
  */
 object ControlMapping {
     const val VERSION = 1

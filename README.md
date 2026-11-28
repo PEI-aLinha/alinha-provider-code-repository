@@ -57,6 +57,28 @@ as evidence for NIS2/QNRCS controls. It never reads the code.
    table here that is not tenant-filtered: it holds only a tenant id and a time, and each collection then runs inside
    `TenantContext.runAs`. Disconnecting removes it.
 
+## Where PASS and FAIL are decided (deliberate, MVP)
+
+The project rule is that Python only collects and outcomes come from deterministic, versioned rules (RNF05). This
+provider bends that rule on purpose: the **worker** turns what it reads into `PASS`/`FAIL`/`UNKNOWN`, and the
+backend only validates the result and maps it to controls. The facts behind each outcome are already in `details`,
+so the decision can move to the backend later without collecting anything new.
+
+The thresholds that live in the worker:
+
+| Threshold | Where |
+|---|---|
+| Only open **critical/high** Dependabot alerts fail `dependency_alerts` | `hosts/github.py`, `_BLOCKING_SEVERITIES` |
+| Only open **critical/high** dependency-scanning findings fail `dependency_alerts` | `hosts/gitlab.py`, `_scanner(..., ("critical", "high"))` |
+| Any open secret alert or finding, of any severity, fails `secret_scanning` | `hosts/github.py`, `hosts/gitlab.py` |
+| On GitHub, only `pull_request` and `update` ruleset rules count as protection | `hosts/github.py`, `_protection` |
+| On GitLab, developers allowed to push, or force push allowed, make protection `FAIL` | `hosts/gitlab.py`, `_protection` |
+| At least one required approval passes `required_reviews` | both hosts |
+
+**Changing any of them changes what stored evidence means.** Bump `ControlMapping.VERSION` in the same change, so
+that every evidence row keeps the version it was decided with and stays explainable. A new worker image must never
+change an outcome while `mappingVersion` stays the same.
+
 ## Development
 
 This repo **does not build on its own**. Work inside a checkout of the main repo:
