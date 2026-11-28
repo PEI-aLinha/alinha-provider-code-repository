@@ -107,6 +107,18 @@ def test_disabled_scanners_and_open_findings_fail():
         Outcome.FAIL, {"enabled": True, "openFindings": 2})
 
 
+def test_a_scanner_the_plan_does_not_offer_is_unknown_not_fail():
+    body = security(dependency=False, secrets=False, available=("SECRET_DETECTION",))
+    fake = FakeGitLab(protected_project(), graphql=(200, body))
+
+    checks = outcomes(GitLab(TOKEN, fake).inspect("acme/api"))
+
+    assert (checks[Check.DEPENDENCY_ALERTS].outcome, checks[Check.DEPENDENCY_ALERTS].details) == (
+        Outcome.UNKNOWN, {"reason": "not_available"})
+    assert (checks[Check.SECRET_SCANNING].outcome, checks[Check.SECRET_SCANNING].details) == (
+        Outcome.FAIL, {"enabled": False})
+
+
 def test_open_findings_stay_within_what_the_backend_accepts():
     body = security()
     body["data"]["project"]["secrets"] = {severity: 100_000 for severity in

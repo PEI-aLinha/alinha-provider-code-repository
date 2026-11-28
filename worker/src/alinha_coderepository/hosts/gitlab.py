@@ -2,7 +2,9 @@
 
 Token scope: `read_api`, role Reporter or higher (Maintainer to see protected branch settings).
 Approval rules need GitLab Premium and the security scanners need Ultimate: on a lower plan those checks are UNKNOWN,
-never FAIL. Security data comes from GraphQL (the REST vulnerability APIs are deprecated), sent as a GET: providers
+never FAIL (see `checks.Outcome`). A scanner is FAIL only when `securityScanners.available` lists it but it is not
+enabled. Approval rules are UNKNOWN when the API refuses them (403/404, assumed for Free); an empty `200 []` counts as
+"no rule", so it is FAIL. Security data comes from GraphQL (the REST vulnerability APIs are deprecated), sent as a GET: providers
 are read-only.
 """
 from __future__ import annotations
@@ -28,7 +30,7 @@ _DEVELOPER = 30
 # The backend (CollectionResultParser) rejects a detail above this, and one bad value fails the whole result.
 _MAX_DETAIL = 100_000
 _SCANNERS_QUERY = """query($path: ID!) { project(fullPath: $path) {
-  securityScanners { enabled }
+  securityScanners { enabled available }
   dependencies: vulnerabilitySeveritiesCount(reportType: [DEPENDENCY_SCANNING], state: [DETECTED, CONFIRMED]) { critical high }
   secrets: vulnerabilitySeveritiesCount(reportType: [SECRET_DETECTION], state: [DETECTED, CONFIRMED]) { critical high medium low unknown info }
 } }"""
@@ -172,6 +174,10 @@ def _scanner(check: Check, project: dict[str, Any] | None, scanner: str, counts_
     if not isinstance(enabled, list):  # Ultimate only, or no permission
         return CheckResult(check, Outcome.UNKNOWN, {"reason": "not_available"})
     if scanner not in enabled:
+        # Not offered by the plan (or the server cannot tell) is UNKNOWN; offered but switched off is a real gap.
+        available = scanners.get("available")
+        if not isinstance(available, list) or scanner not in available:
+            return CheckResult(check, Outcome.UNKNOWN, {"reason": "not_available"})
         return CheckResult(check, Outcome.FAIL, {"enabled": False})
     counts = project.get(counts_key) if project else None
     if not isinstance(counts, dict):

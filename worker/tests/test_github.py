@@ -136,6 +136,28 @@ def test_secret_scanning_disabled_fails():
     assert outcomes(result)["secret_scanning"] is Outcome.FAIL
 
 
+def test_secret_scanning_on_a_private_repository_without_the_paid_feature_is_unknown():
+    routes = protected_repo()
+    routes[BASE][1]["private"] = True
+    routes[BASE][1]["security_and_analysis"] = {"secret_scanning": {"status": "disabled"},
+                                               "advanced_security": {"status": "disabled"}}
+
+    result = inspect(routes)
+
+    assert outcomes(result)["secret_scanning"] is Outcome.UNKNOWN
+    assert details(result, "secret_scanning") == {"reason": "not_available"}
+
+
+@pytest.mark.parametrize("feature", ["advanced_security", "secret_protection"])
+def test_secret_scanning_off_on_a_private_repository_that_has_the_feature_fails(feature):
+    routes = protected_repo()
+    routes[BASE][1]["private"] = True
+    routes[BASE][1]["security_and_analysis"] = {"secret_scanning": {"status": "disabled"},
+                                               feature: {"status": "enabled"}}
+
+    assert outcomes(inspect(routes))["secret_scanning"] is Outcome.FAIL
+
+
 def test_open_secret_alerts_fail_and_are_counted():
     routes = protected_repo()
     routes[f"{BASE}/secret-scanning/alerts?state=open&per_page=100"] = (200, [{"secret": "AKIA..."}])

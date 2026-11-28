@@ -1,7 +1,8 @@
 """GitHub (github.com), read-only, through the aLinha GitHub App or a fine-grained personal access token.
 
 Permissions (all "Read-only"): Metadata, Administration, Dependabot alerts, Secret scanning alerts.
-A missing permission makes the matching check UNKNOWN, never FAIL.
+A missing permission makes the matching check UNKNOWN, never FAIL. So does secret scanning on a private repository
+without GitHub Secret Protection or Advanced Security (see `checks.Outcome`).
 """
 from __future__ import annotations
 
@@ -162,6 +163,9 @@ class GitHub:
         scanning = _status(analysis, "secret_scanning")
         push_protection = _status(analysis, "secret_scanning_push_protection")
         if scanning != "enabled":
+            # Free on public repositories; a private one needs GitHub Secret Protection (or Advanced Security).
+            if _private(meta) and not _has_paid_secret_scanning(analysis):
+                return CheckResult(Check.SECRET_SCANNING, Outcome.UNKNOWN, {"reason": "not_available"})
             return CheckResult(Check.SECRET_SCANNING, Outcome.FAIL,
                                {"enabled": False, "pushProtection": push_protection == "enabled"})
         alerts = self._call(f"{path}/secret-scanning/alerts?state=open&per_page={_PAGE}")
@@ -188,6 +192,14 @@ class GitHub:
 
 def _rate_limited(answer: Response) -> bool:
     return answer.status == 403 and answer.headers.get("x-ratelimit-remaining") == "0"
+
+
+def _private(meta: dict[str, Any]) -> bool:
+    return meta.get("private") is True or meta.get("visibility") in ("private", "internal")
+
+
+def _has_paid_secret_scanning(analysis: dict[str, Any]) -> bool:
+    return "enabled" in (_status(analysis, "secret_protection"), _status(analysis, "advanced_security"))
 
 
 def _status(analysis: dict[str, Any], key: str) -> str | None:

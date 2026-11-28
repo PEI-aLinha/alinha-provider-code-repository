@@ -16,7 +16,10 @@ class Check(str, Enum):
 class Outcome(str, Enum):
     PASS = "PASS"
     FAIL = "FAIL"
-    # The token cannot see it (missing permission, feature not available on the plan). Never reported as FAIL.
+    # The token cannot see it (missing permission), or the host's plan does not offer the feature (GitHub secret
+    # scanning on a private repository without Secret Protection, GitLab approval rules below Premium, GitLab
+    # scanners below Ultimate). Both hosts follow this rule: a feature the plan lacks is never a FAIL. A feature
+    # the plan offers but that is switched off is a FAIL.
     UNKNOWN = "UNKNOWN"
 
 

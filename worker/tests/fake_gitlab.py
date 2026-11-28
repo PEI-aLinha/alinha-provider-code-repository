@@ -29,10 +29,11 @@ class FakeGitLab:
         return Response(status, {}, b"" if body is None else json.dumps(body).encode())
 
 
-def security(dependency=True, secrets=True, high=0, secret_findings=0) -> dict[str, Any]:
+def security(dependency=True, secrets=True, high=0, secret_findings=0,
+             available=("DEPENDENCY_SCANNING", "SECRET_DETECTION")) -> dict[str, Any]:
     enabled = [name for name, on in (("DEPENDENCY_SCANNING", dependency), ("SECRET_DETECTION", secrets)) if on]
     return {"data": {"project": {
-        "securityScanners": {"enabled": enabled},
+        "securityScanners": {"enabled": enabled, "available": list(available)},
         "dependencies": {"critical": 0, "high": high},
         "secrets": {"critical": secret_findings, "high": 0, "medium": 0, "low": 0, "unknown": 0, "info": 0},
     }}}

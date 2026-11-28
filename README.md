@@ -46,7 +46,11 @@ as evidence for NIS2/QNRCS controls. It never reads the code.
    | `dependency_alerts` | Dependabot alerts on, no open critical/high | dependency scanning on, no open critical/high (Ultimate) | ID.AR-1-B, ID.AR-7-B, ID.AR-7-E |
    | `secret_scanning` | secret scanning on, no open alerts | secret detection on, no open findings (Ultimate) | PR.SP-4-S, PR.SP-4-E |
 
-   Each outcome is `PASS`, `FAIL` or `UNKNOWN` (not visible to the credential, or not in the plan: never `FAIL`).
+   Each outcome is `PASS`, `FAIL` or `UNKNOWN`. `UNKNOWN` means the credential cannot see it, or the host's plan does
+   not offer the feature (GitHub secret scanning on a private repository without Secret Protection or Advanced
+   Security; GitLab approval rules below Premium; GitLab scanners below Ultimate, read from
+   `securityScanners.available`). Both hosts follow the same rule: a feature the plan lacks is never `FAIL`, while a
+   feature the plan offers but that is switched off is `FAIL`.
    Counts and flags only. A refused credential is a final error; rate limits and 5xx are retried.
 4. **Store** (`CollectionResultListener`). The untrusted result is validated (`CollectionResultParser`), mapped to
    controls (`ControlMapping`, versioned; moves into the catalogue with alinha#29), stored in
