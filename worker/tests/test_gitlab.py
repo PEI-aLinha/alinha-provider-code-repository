@@ -107,6 +107,18 @@ def test_disabled_scanners_and_open_findings_fail():
         Outcome.FAIL, {"enabled": True, "openFindings": 2})
 
 
+def test_open_findings_stay_within_what_the_backend_accepts():
+    body = security()
+    body["data"]["project"]["secrets"] = {severity: 100_000 for severity in
+                                          ("critical", "high", "medium", "low", "unknown", "info")}
+    fake = FakeGitLab(protected_project(), graphql=(200, body))
+
+    secrets = outcomes(GitLab(TOKEN, fake).inspect("acme/api"))[Check.SECRET_SCANNING]
+
+    # CollectionResultParser rejects a detail above 100 000, and one bad value would drop the whole result.
+    assert (secrets.outcome, secrets.details) == (Outcome.FAIL, {"enabled": True, "openFindings": 100_000})
+
+
 def test_lists_a_groups_projects_with_subgroups_and_skips_other_namespaces():
     fake = FakeGitLab({
         f"/api/v4/groups/acme/projects?include_subgroups=true&{LIST}&page=1": (200, [

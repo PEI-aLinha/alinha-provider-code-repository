@@ -25,6 +25,8 @@ _ACCOUNT = re.compile(rf"{_SEGMENT}(?:/{_SEGMENT}){{0,19}}")
 _PAGE = 100
 # GitLab access levels: 0 no one, 30 developer, 40 maintainer, 60 admin.
 _DEVELOPER = 30
+# The backend (CollectionResultParser) rejects a detail above this, and one bad value fails the whole result.
+_MAX_DETAIL = 100_000
 _SCANNERS_QUERY = """query($path: ID!) { project(fullPath: $path) {
   securityScanners { enabled }
   dependencies: vulnerabilitySeveritiesCount(reportType: [DEPENDENCY_SCANNING], state: [DETECTED, CONFIRMED]) { critical high }
@@ -174,7 +176,7 @@ def _scanner(check: Check, project: dict[str, Any] | None, scanner: str, counts_
     counts = project.get(counts_key) if project else None
     if not isinstance(counts, dict):
         return CheckResult(check, Outcome.UNKNOWN, {"enabled": True, "reason": "no_permission"})
-    open_count = sum(_int(counts.get(severity), cap=100_000) for severity in severities)
+    open_count = min(sum(_int(counts.get(severity), cap=_MAX_DETAIL) for severity in severities), _MAX_DETAIL)
     return CheckResult(check, Outcome.PASS if open_count == 0 else Outcome.FAIL,
                        {"enabled": True, "openFindings": open_count})
 
