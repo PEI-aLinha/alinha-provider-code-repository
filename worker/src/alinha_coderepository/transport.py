@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from alinha_job_consumer.collectors import CollectorError, TransientError
 
+# Per socket operation (connect, each read), not a total deadline: see pinned_get.
 TIMEOUT_S = 10.0
 # Larger answers are refused: collected data is untrusted and the job result is capped at 1 MiB.
 MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -130,7 +131,15 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 
 def pinned_get(base_url: str, resolve: Callable[..., Any] = socket.getaddrinfo) -> Get:
-    """A [Get] for one self-managed server: only URLs under [base_url], to its public address, never redirected."""
+    """A [Get] for one self-managed server: only URLs under [base_url], to its public address, never redirected.
+
+    Accepted for the MVP: [TIMEOUT_S] bounds each socket operation, not the whole request, and GitLab pages for as
+    long as the server returns full pages. A slow or hostile server (one byte every 9 s, endless full pages) can
+    therefore hold a worker thread past the collector timeout, which only abandons the thread. Only someone with
+    `code-repository:connect` in that tenant can set the address, so the harm stays with that tenant's collection
+    and the shared worker threads it holds. Follow-up: a deadline per request and per job, and a cap of about
+    10 pages per listing.
+    """
     base, host, port = self_managed_base(base_url)
     address = public_address(host, port, resolve)
 
