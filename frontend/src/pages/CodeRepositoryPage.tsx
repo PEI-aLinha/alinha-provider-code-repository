@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { GitBranch } from 'lucide-react'
 import { errorMessage, useApiMutation, useApiQuery, useHost } from '@alinha/plugin-sdk'
@@ -7,13 +7,34 @@ import { AssignmentPanel } from '../connection/AssignmentPanel'
 import { ConnectForm } from '../connection/ConnectForm'
 import { EvidenceList } from '../connection/EvidenceList'
 import { InstallAppButton, useAppInstallReturn } from '../connection/GitHubApp'
-import { connectionTitle, errorText, formatDate, STATUS_LABEL } from '../connection/labels'
+import { connectionTitle, errorText, formatDate, formatTime, STATUS_LABEL } from '../connection/labels'
 import { QUERY_KEY, RESOURCE, type Connection, type Evidence, type Setup } from '../connection/types'
 
 /** While a collection runs, ask again every few seconds. */
 const POLL_MS = 4000
 /** Same deadline as the backend: a collection PENDING for longer is treated as lost and may be started again. */
 const STALE_MS = 15 * 60 * 1000
+
+/** Same as the backend's MANUAL_COOLDOWN: a manual collection waits this long after the last one started. */
+const COOLDOWN_MS = 10 * 60 * 1000
+
+/** When a manual collection may start again, or null when it may start now. */
+export function cooldownEnd(connection: Connection, now = Date.now()): Date | null {
+  if (!connection.collectingSince) return null
+  const end = new Date(connection.collectingSince).getTime() + COOLDOWN_MS
+  return end > now ? new Date(end) : null
+}
+
+/** Renders again once [at] has passed, so a button disabled until then turns back on by itself. */
+function useRerenderAt(at: Date | null) {
+  const [, setTick] = useState(0)
+  const time = at?.getTime()
+  useEffect(() => {
+    if (time === undefined) return
+    const timer = setTimeout(() => setTick((tick) => tick + 1), Math.max(0, time - Date.now()) + 100)
+    return () => clearTimeout(timer)
+  }, [time])
+}
 
 export function isRunning(connection: Connection, now = Date.now()): boolean {
   if (connection.status !== 'PENDING') return false
@@ -125,6 +146,8 @@ function ConnectionCard({ connection, canConnect, onEdit }: { connection: Connec
   const disconnect = useApiMutation<void, void>({ method: 'DELETE', path: '/code-repository/connection', invalidates,
     onSuccess: () => setConfirming(false) })
   const pending = isRunning(connection)
+  const waitUntil = pending ? null : cooldownEnd(connection)
+  useRerenderAt(waitUntil)
   const actionError = collect.error ?? disconnect.error
 
   return (
@@ -158,11 +181,17 @@ function ConnectionCard({ connection, canConnect, onEdit }: { connection: Connec
       {connection.truncated && (
         <Note>A conta tem mais de 20 repositórios: verificámos só os primeiros. Indique quais quer verificar em “Alterar ligação”.</Note>
       )}
+      {canConnect && waitUntil && (
+        <p className="text-[0.875rem] text-ink-soft">
+          Pode recolher de novo a partir das {formatTime(waitUntil)}. Entre recolhas esperamos alguns minutos para não
+          esgotar os pedidos que a plataforma permite.
+        </p>
+      )}
       {actionError && <p role="alert" className="text-[0.875rem] font-semibold text-danger">{errorMessage(actionError)}</p>}
 
       {canConnect && (
         <div className="flex flex-wrap gap-3">
-          <Button onClick={() => collect.mutate()} disabled={pending || collect.isPending}>
+          <Button onClick={() => collect.mutate()} disabled={pending || waitUntil !== null || collect.isPending}>
             {pending ? 'A recolher…' : 'Recolher agora'}
           </Button>
           <Button variant="secondary" onClick={onEdit} disabled={pending}>Alterar ligação</Button>
