@@ -220,7 +220,10 @@ def test_revoked_token_is_a_final_invalid_credentials_error():
     assert "ghp_secret" not in error.value.message
 
 
-@pytest.mark.parametrize(("status", "headers"), [(500, {}), (502, {}), (429, {}), (403, {"x-ratelimit-remaining": "0"})])
+@pytest.mark.parametrize(
+    ("status", "headers"),
+    [(500, {}), (502, {}), (429, {}), (403, {"x-ratelimit-remaining": "0"}), (403, {"retry-after": "60"})],
+)
 def test_outages_and_rate_limits_are_retryable(status, headers):
     with pytest.raises(TransientError):
         inspect({BASE: (status, {})}, headers=headers)

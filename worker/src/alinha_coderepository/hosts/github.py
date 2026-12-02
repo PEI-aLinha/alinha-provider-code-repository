@@ -194,7 +194,11 @@ class GitHub:
 
 
 def _rate_limited(answer: Response) -> bool:
-    return answer.status == 403 and answer.headers.get("x-ratelimit-remaining") == "0"
+    """A 403 that is a rate limit, not missing access: the primary one empties the quota, a secondary one says when
+    to try again."""
+    return answer.status == 403 and (
+        answer.headers.get("x-ratelimit-remaining") == "0" or "retry-after" in answer.headers
+    )
 
 
 def _private(meta: dict[str, Any]) -> bool:
