@@ -18,6 +18,7 @@ from alinha_job_consumer.collectors import CollectorError, TransientError
 TIMEOUT_S = 10.0
 # Larger answers are refused: collected data is untrusted and the job result is capped at 1 MiB.
 MAX_BODY_BYTES = 2 * 1024 * 1024
+MAX_ERROR_BODY_BYTES = 16 * 1024
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,7 @@ def urllib_get(url: str, headers: Mapping[str, str]) -> Response:
         with _OPENER.open(request, timeout=TIMEOUT_S) as answer:  # https only, checked above; redirects refused
             return Response(answer.status, _lower(answer.headers.items()), _read(answer))
     except urllib.error.HTTPError as error:
-        return Response(error.code, _lower(error.headers.items() if error.headers else []), b"")
+        return Response(error.code, _lower(error.headers.items() if error.headers else []), _error_body(error))
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         # The exception text may contain the URL; the consumer only logs it.
         raise TransientError("provider unreachable") from error
@@ -66,6 +67,14 @@ def _read(answer: Any) -> bytes:
     if len(body) > MAX_BODY_BYTES:
         raise TransientError("provider answer too large")
     return body
+
+
+def _error_body(error: urllib.error.HTTPError) -> bytes:
+    """Only needed to tell a rate limit from a refusal: cut short, and dropped when it cannot be read."""
+    try:
+        return error.read(MAX_ERROR_BODY_BYTES)
+    except (OSError, http.client.HTTPException):
+        return b""
 
 
 def _lower(items: Any) -> dict[str, str]:

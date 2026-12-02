@@ -229,6 +229,11 @@ def test_outages_and_rate_limits_are_retryable(status, headers):
         inspect({BASE: (status, {})}, headers=headers)
 
 
+def test_a_secondary_rate_limit_known_only_by_its_message_is_retryable():
+    with pytest.raises(TransientError):
+        inspect({BASE: (403, {"message": "You have exceeded a secondary rate limit. Please wait."})})
+
+
 def test_missing_token_is_invalid_credentials():
     with pytest.raises(CollectorError) as error:
         GitHub({}, FakeGitHub())

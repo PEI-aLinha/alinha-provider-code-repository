@@ -195,10 +195,18 @@ class GitHub:
 
 def _rate_limited(answer: Response) -> bool:
     """A 403 that is a rate limit, not missing access: the primary one empties the quota, a secondary one says when
-    to try again."""
+    to try again or only says so in its message."""
     return answer.status == 403 and (
-        answer.headers.get("x-ratelimit-remaining") == "0" or "retry-after" in answer.headers
+        answer.headers.get("x-ratelimit-remaining") == "0"
+        or "retry-after" in answer.headers
+        or "rate limit" in _message(answer).lower()
     )
+
+
+def _message(answer: Response) -> str:
+    body = answer.json()
+    message = body.get("message") if isinstance(body, dict) else None
+    return message if isinstance(message, str) else ""
 
 
 def _private(meta: dict[str, Any]) -> bool:
