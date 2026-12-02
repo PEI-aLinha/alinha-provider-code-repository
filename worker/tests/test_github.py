@@ -186,6 +186,13 @@ def test_missing_repository_is_unknown_for_every_check():
     assert result.default_branch is None
 
 
+@pytest.mark.parametrize("status", [403, 404])
+def test_a_repository_the_token_cannot_see_is_no_access(status):
+    result = GitHub({"token": "t"}, FakeGitHub({BASE: (status, {"message": "Not Found"})})).inspect("acme/api")
+
+    assert {c.details["reason"] for c in result.checks} == {"no_access"}
+
+
 @pytest.mark.parametrize("name", ["acme", "acme/api/../x", "../etc/passwd", "acme/" + "x" * 101, "a b/c"])
 def test_invalid_repository_names_are_not_requested(name):
     fake = FakeGitHub(protected_repo())

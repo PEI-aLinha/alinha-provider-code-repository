@@ -12,6 +12,7 @@ from typing import Any, Callable, Mapping
 from alinha_job_consumer.collectors import CollectorError
 from alinha_job_consumer.credentials import platform_secret, provider_secret
 
+from .checks import RepositoryResult
 from .hosts import AppToken, RepositoryHost, host_for
 from .hosts.github_app import installation_token
 from .transport import Get, pinned_get, urllib_get
@@ -53,7 +54,11 @@ def collect(
         # A typo in the account, or a token scoped to no repository: never report an empty, healthy connection.
         raise CollectorError("no_repositories", "the token sees no repository of this account")
     truncated = len(repositories) > MAX_REPOSITORIES
-    inspected = [host.inspect(name).to_json() for name in repositories[:MAX_REPOSITORIES]]
+    results = [host.inspect(name) for name in repositories[:MAX_REPOSITORIES]]
+    if all(_no_access(result) for result in results):
+        # A connection that reaches no repository is not "connected": fail so the tenant sees why.
+        raise CollectorError("no_access", "the token cannot see any of the repositories")
+    inspected = [result.to_json() for result in results]
     return {
         "schema": RESULT_SCHEMA,
         "host": host_name,
@@ -61,6 +66,10 @@ def collect(
         "repositories": inspected,
         "truncated": truncated,
     }
+
+
+def _no_access(result: RepositoryResult) -> bool:
+    return all(check.details.get("reason") == "no_access" for check in result.checks)
 
 
 def _scope(scope: dict[str, Any]) -> tuple[str, str, list[str], str | None]:

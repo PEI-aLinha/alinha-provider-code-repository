@@ -80,6 +80,9 @@ class GitHub:
         path = f"/repos/{repository}"
         answer = self._call(path)
         meta = answer.json() if answer.status == 200 else None
+        if answer.status in (403, 404):
+            # GitHub answers 404 for a private repository the token cannot see: either way, no access.
+            return RepositoryResult(repository, None, unknown_for_all("no_access"))
         if not isinstance(meta, dict):
             return RepositoryResult(repository, None, unknown_for_all("not_found"))
         branch = meta.get("default_branch")
