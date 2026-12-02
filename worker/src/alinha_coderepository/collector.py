@@ -69,7 +69,7 @@ def collect(
 
 
 def _no_access(result: RepositoryResult) -> bool:
-    return all(check.details.get("reason") == "no_access" for check in result.checks)
+    return bool(result.checks) and all(check.details.get("reason") == "no_access" for check in result.checks)
 
 
 def _scope(scope: dict[str, Any]) -> tuple[str, str, list[str], str | None]:
