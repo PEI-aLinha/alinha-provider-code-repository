@@ -17,3 +17,8 @@ nav:              # menu entries; GET /api/plugins shows each one only to roles 
     area: client
     resource: code-repository    # checked as code-repository:read
     order: 70
+  - label: "Repositório de código"
+    path: integrations/code-repository
+    area: consultant
+    resource: code-repository
+    order: 70
