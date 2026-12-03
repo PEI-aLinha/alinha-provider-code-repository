@@ -46,6 +46,7 @@ const ERROR_TEXT: Record<string, string> = {
   provider_not_configured: 'A ligação pela aplicação do GitHub não está disponível neste momento. Ligue com um token.',
   host_not_allowed: 'O endereço do servidor não é um endereço público da internet. Indique o endereço com que acede ao GitLab.',
   connection_not_found: 'Não encontrámos o token guardado. Altere a ligação e cole o token de novo.',
+  no_access: 'Sem acesso aos repositórios indicados: o token não os consegue ver. Confirme que os repositórios existem e que o token (ou a aplicação) tem acesso a eles.',
   no_repositories: 'O token não vê nenhum repositório desta organização. Confirme o nome e os repositórios a que o token dá acesso.',
   invalid_scope: 'A organização ou os repositórios indicados não são válidos. Reveja a ligação.',
   unsupported_host: 'Esta plataforma ainda não é suportada.',
@@ -88,6 +89,12 @@ export function detailText(evidence: Evidence): string | null {
 }
 
 const DATE = new Intl.DateTimeFormat('pt-PT', { dateStyle: 'medium', timeStyle: 'short' })
+
+const TIME = new Intl.DateTimeFormat('pt-PT', { timeStyle: 'short' })
+
+export function formatTime(value: Date): string {
+  return TIME.format(value)
+}
 
 export function formatDate(value: string | null | undefined): string {
   return value ? DATE.format(new Date(value)) : '—'

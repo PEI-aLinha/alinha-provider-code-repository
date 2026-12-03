@@ -266,6 +266,23 @@ class CodeRepositoryIntegrationTest {
     }
 
     @Test
+    fun `a manual collection waits ten minutes after the last one started`() {
+        connect()
+        fail(lastJob().id, "transient_error")
+        startedAgo(4)
+
+        val tooSoon = call("responsible") { mvc.post(COLLECTIONS) { it() } }.andExpect {
+            status { isTooManyRequests() }
+            jsonPath("$.code") { value("TOO_SOON") }
+        }.andReturn().response
+        assertThat(tooSoon.getHeader("Retry-After")!!.toLong()).isBetween(355, 361)
+        assertThat(audit("code-repository.collection-requested")).isEmpty()
+
+        startedAgo(11)
+        call("responsible") { mvc.post(COLLECTIONS) { it() } }.andExpect { status { isAccepted() } }
+    }
+
+    @Test
     fun `changing the account hides the old account's evidence`() {
         connect()
         complete(lastJob().id, collectionResult())
@@ -329,6 +346,7 @@ class CodeRepositoryIntegrationTest {
         fail(lastJob().id, "invalid_credentials")
         call("responsible") { mvc.get(CONNECTION) { it() } }.andExpect { jsonPath("$.lastError") { value("invalid_credentials") } }
 
+        startedAgo(11)
         call("responsible") { mvc.post(COLLECTIONS) { it() } }.andExpect { status { isAccepted() } }
         fail(lastJob().id, "<script>alert(1)</script>")
         call("responsible") { mvc.get(CONNECTION) { it() } }.andExpect { jsonPath("$.lastError") { value("collector_error") } }
@@ -450,6 +468,13 @@ class CodeRepositoryIntegrationTest {
 
     private fun announcedFor(tenant: String) =
         events.stream(EvidenceCollected::class.java).filter { it.tenantId.value.toString() == tenant }.toList()
+
+    private fun startedAgo(minutes: Int) {
+        jdbc.update(
+            "update coderepository.connection set collecting_since = now() - make_interval(mins => ?) where tenant_id = ?::uuid",
+            minutes, tenant,
+        )
+    }
 
     private fun audit(action: String): List<String> = jdbc.queryForList(
         "select details::text from audit.audit_event where tenant_id = ?::uuid and action = ?", String::class.java, tenant, action,

@@ -171,10 +171,17 @@ def test_refuses_invalid_accounts(account):
 def test_invalid_or_missing_project_is_unknown():
     gitlab = GitLab(TOKEN, FakeGitLab())
     assert outcomes(gitlab.inspect("../x"))[Check.BRANCH_PROTECTION].details == {"reason": "invalid_name"}
-    assert outcomes(gitlab.inspect("acme/gone"))[Check.BRANCH_PROTECTION].details == {"reason": "not_found"}
+    assert outcomes(gitlab.inspect("acme/gone"))[Check.BRANCH_PROTECTION].details == {"reason": "no_access"}
     routes = {"/api/v4/projects/acme%2Fempty": (200, {"default_branch": None})}
     assert outcomes(GitLab(TOKEN, FakeGitLab(routes)).inspect("acme/empty"))[Check.BRANCH_PROTECTION].details == {
         "reason": "no_default_branch"}
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_a_project_the_token_cannot_see_is_no_access(status):
+    routes = {"/api/v4/projects/acme%2Fhidden": (status, {})}
+    result = outcomes(GitLab(TOKEN, FakeGitLab(routes)).inspect("acme/hidden"))
+    assert {check.details["reason"] for check in result.values()} == {"no_access"}
 
 
 def test_refused_token_is_final_and_outages_are_retryable():

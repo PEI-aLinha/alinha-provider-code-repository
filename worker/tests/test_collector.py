@@ -47,7 +47,7 @@ def test_reads_the_credential_for_this_job():
 
 def test_without_repositories_inspects_what_the_token_sees_up_to_the_cap():
     listing = [{"full_name": f"acme/r{i}"} for i in range(MAX_REPOSITORIES + 5)]
-    fake = FakeGitHub({"/user/repos?per_page=100&page=1&sort=full_name": (200, listing)})
+    fake = FakeGitHub({"/user/repos?per_page=100&page=1&sort=full_name": (200, listing), **protected_repo("acme/r0")})
 
     result = collect(job(repositories=[]), read_secret=secret, get=fake)
 
@@ -136,3 +136,16 @@ def test_github_app_connection_gets_an_installation_token():
     collect(job(), read_secret=lambda _j: {"auth": "app", "installationId": "9"},
             get=FakeGitHub(protected_repo()), app_token=lambda i: tokens.append(i) or "ghs_x")
     assert tokens == ["9"]
+
+
+def test_no_access_to_every_repository_is_a_final_error():
+    with pytest.raises(CollectorError) as error:
+        collect(job(repositories=["acme/api", "acme/web"]), read_secret=secret, get=FakeGitHub())
+
+    assert error.value.code == "no_access"
+
+
+def test_access_to_some_repositories_still_reports_the_others():
+    result = collect(job(repositories=["acme/api", "acme/gone"]), read_secret=secret, get=FakeGitHub(protected_repo()))
+
+    assert [r["repository"] for r in result["repositories"]] == ["acme/api", "acme/gone"]
