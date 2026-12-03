@@ -25,13 +25,15 @@ class CodeRepositoryPlugin : AlinhaPlugin {
             "consultant" to setOf(READ, CONNECT, ASSIGN),
         ),
         nav = listOf(
-            NavEntry("Repositório de código", "integrations/code-repository", NavArea.CLIENT, resource = RESOURCE, order = 70),
+            NavEntry("Repositório de código", PATH, NavArea.CLIENT, resource = RESOURCE, order = 70),
+            NavEntry("Repositório de código", PATH, NavArea.CONSULTANT, resource = RESOURCE, order = 70),
         ),
     )
 
     companion object {
         const val ID = "code-repository"
         const val RESOURCE = "code-repository"
+        const val PATH = "integrations/code-repository"
         const val READ = "code-repository:read"
         const val CONNECT = "code-repository:connect"
         const val ASSIGN = "code-repository:assign"
