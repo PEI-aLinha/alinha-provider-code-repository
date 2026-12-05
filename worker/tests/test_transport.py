@@ -1,6 +1,11 @@
+import io
+import urllib.error
+from email.message import Message
+
 import pytest
 
-from alinha_coderepository.transport import Response, urllib_get
+from alinha_coderepository import transport
+from alinha_coderepository.transport import MAX_ERROR_BODY_BYTES, Response, urllib_get
 from alinha_job_consumer.collectors import TransientError
 
 
@@ -98,3 +103,17 @@ def test_pinned_get_unreachable_server_is_retryable():
             get("https://git.acme.pt:9/api/v4/version", {})
     finally:
         socket.create_connection = original
+
+
+def test_an_error_answer_keeps_the_start_of_its_body(monkeypatch):
+    def refuse(request, timeout):
+        body = io.BytesIO(b'{"message": "secondary rate limit"}' + b" " * MAX_ERROR_BODY_BYTES)
+        raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", Message(), body)
+
+    monkeypatch.setattr(transport._OPENER, "open", refuse)
+
+    answer = urllib_get("https://api.github.com/user", {})
+
+    assert answer.status == 403
+    assert len(answer.body) == MAX_ERROR_BODY_BYTES
+    assert answer.json() == {"message": "secondary rate limit"}

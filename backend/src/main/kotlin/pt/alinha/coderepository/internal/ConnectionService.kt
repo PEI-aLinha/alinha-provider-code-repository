@@ -93,6 +93,11 @@ class ConnectionService(
         val connection = connections.findFirstBy() ?: throw NotConnected()
         val now = Instant.now(clock)
         if (connection.isCollecting(now, COLLECTION_DEADLINE)) throw CollectionRunning()
+        val cooldownEnd = connection.collectingSince?.plus(MANUAL_COOLDOWN)
+        if (cooldownEnd != null && cooldownEnd.isAfter(now)) {
+            // Each collection makes several calls per repository on the tenant's token: keep manual ones apart.
+            throw TooSoon(Duration.between(now, cooldownEnd).withNanos(0).plusSeconds(1))
+        }
         audit.record("code-repository.collection-requested", ENTITY_TYPE, connection.id.toString())
         startCollection(connection, now, scheduled = false)
         return connection.toView()
@@ -338,5 +343,8 @@ class ConnectionService(
          * new one may start. Well above the worker's deadline (WORKER_COLLECTOR_TIMEOUT_S × retries + backoff).
          */
         val COLLECTION_DEADLINE: Duration = Duration.ofMinutes(15)
+
+        /** The least time between the start of one collection and a manual one (code-repository#14). */
+        val MANUAL_COOLDOWN: Duration = Duration.ofMinutes(10)
     }
 }

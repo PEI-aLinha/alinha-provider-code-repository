@@ -186,6 +186,13 @@ def test_missing_repository_is_unknown_for_every_check():
     assert result.default_branch is None
 
 
+@pytest.mark.parametrize("status", [403, 404])
+def test_a_repository_the_token_cannot_see_is_no_access(status):
+    result = GitHub({"token": "t"}, FakeGitHub({BASE: (status, {"message": "Not Found"})})).inspect("acme/api")
+
+    assert {c.details["reason"] for c in result.checks} == {"no_access"}
+
+
 @pytest.mark.parametrize("name", ["acme", "acme/api/../x", "../etc/passwd", "acme/" + "x" * 101, "a b/c"])
 def test_invalid_repository_names_are_not_requested(name):
     fake = FakeGitHub(protected_repo())
@@ -213,10 +220,18 @@ def test_revoked_token_is_a_final_invalid_credentials_error():
     assert "ghp_secret" not in error.value.message
 
 
-@pytest.mark.parametrize(("status", "headers"), [(500, {}), (502, {}), (429, {}), (403, {"x-ratelimit-remaining": "0"})])
+@pytest.mark.parametrize(
+    ("status", "headers"),
+    [(500, {}), (502, {}), (429, {}), (403, {"x-ratelimit-remaining": "0"}), (403, {"retry-after": "60"})],
+)
 def test_outages_and_rate_limits_are_retryable(status, headers):
     with pytest.raises(TransientError):
         inspect({BASE: (status, {})}, headers=headers)
+
+
+def test_a_secondary_rate_limit_known_only_by_its_message_is_retryable():
+    with pytest.raises(TransientError):
+        inspect({BASE: (403, {"message": "You have exceeded a secondary rate limit. Please wait."})})
 
 
 def test_missing_token_is_invalid_credentials():

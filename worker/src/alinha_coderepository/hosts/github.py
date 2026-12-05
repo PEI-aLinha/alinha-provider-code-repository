@@ -80,6 +80,9 @@ class GitHub:
         path = f"/repos/{repository}"
         answer = self._call(path)
         meta = answer.json() if answer.status == 200 else None
+        if answer.status in (403, 404):
+            # GitHub answers 404 for a private repository the token cannot see: either way, no access.
+            return RepositoryResult(repository, None, unknown_for_all("no_access"))
         if not isinstance(meta, dict):
             return RepositoryResult(repository, None, unknown_for_all("not_found"))
         branch = meta.get("default_branch")
@@ -191,7 +194,19 @@ class GitHub:
 
 
 def _rate_limited(answer: Response) -> bool:
-    return answer.status == 403 and answer.headers.get("x-ratelimit-remaining") == "0"
+    """A 403 that is a rate limit, not missing access: the primary one empties the quota, a secondary one says when
+    to try again or only says so in its message."""
+    return answer.status == 403 and (
+        answer.headers.get("x-ratelimit-remaining") == "0"
+        or "retry-after" in answer.headers
+        or "rate limit" in _message(answer).lower()
+    )
+
+
+def _message(answer: Response) -> str:
+    body = answer.json()
+    message = body.get("message") if isinstance(body, dict) else None
+    return message if isinstance(message, str) else ""
 
 
 def _private(meta: dict[str, Any]) -> bool:

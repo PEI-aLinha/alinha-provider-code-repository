@@ -131,6 +131,9 @@ class NotConnected : RuntimeException("no repository is connected")
 
 class CollectionRunning : RuntimeException("a collection is already running")
 
+/** A manual collection asked for too soon after the last one; [retryAfter] is the wait left. */
+class TooSoon(val retryAfter: java.time.Duration) : RuntimeException("a collection started too recently")
+
 class SecretsUnavailable : RuntimeException("no secret store is configured")
 
 /** The App's state is missing, expired, already used or not this tenant's. */

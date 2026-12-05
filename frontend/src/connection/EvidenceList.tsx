@@ -11,6 +11,13 @@ const ICON = {
 
 const TONE = { PASS: 'signal', FAIL: 'dark', UNKNOWN: 'outline' } as const
 
+/** Why a check could not be read, by the worker's reason. */
+const UNKNOWN_TEXT: Record<string, string> = {
+  not_available: 'Não está disponível no plano da plataforma, ou o acesso não permite vê-la.',
+  no_access: 'Sem acesso ao repositório: o token não o consegue ver, ou o repositório já não existe.',
+  default: 'O acesso dado não tem permissão para ver esta definição.',
+}
+
 /** The last collection, one card per repository. The badge text carries the meaning, not its colour. */
 export function EvidenceList({ evidence }: { evidence: Evidence[] }) {
   const byRepository = new Map<string, Evidence[]>()
@@ -31,9 +38,7 @@ export function EvidenceList({ evidence }: { evidence: Evidence[] }) {
                     {detail && <p className="mt-1 text-[0.8125rem] text-ink-soft">{detail}</p>}
                     {item.outcome === 'UNKNOWN' && (
                       <p className="mt-1 text-[0.8125rem] text-ink-soft">
-                        {item.details.reason === 'not_available'
-                          ? 'Não está disponível no plano da plataforma, ou o acesso não permite vê-la.'
-                          : 'O acesso dado não tem permissão para ver esta definição.'}
+                        {UNKNOWN_TEXT[String(item.details.reason)] ?? UNKNOWN_TEXT.default}
                       </p>
                     )}
                     {item.outcome !== 'UNKNOWN' && STRENGTH_LABEL[item.strength] && (

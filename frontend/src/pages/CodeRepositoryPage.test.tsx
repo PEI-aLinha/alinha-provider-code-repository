@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ApiError, type PluginHost } from '@alinha/plugin-sdk'
 import { renderWithHost } from '../test/renderWithHost'
 import type { Connection, Evidence, Setup } from '../connection/types'
-import { CodeRepositoryPage, isRunning } from './CodeRepositoryPage'
+import { CodeRepositoryPage, cooldownEnd, isRunning } from './CodeRepositoryPage'
 import { leaveFor } from '../connection/leave'
 
 vi.mock('../connection/leave', () => ({ leaveFor: vi.fn() }))
@@ -80,6 +80,39 @@ describe('CodeRepositoryPage', () => {
 
     expect(await screen.findByText(/O token foi recusado/)).toBeInTheDocument()
     expect(await screen.findByText('Os resultados aparecem aqui quando a primeira recolha terminar.')).toBeInTheDocument()
+  })
+
+  it('says when the token cannot see any of the repositories', async () => {
+    render(apiWith({
+      'GET /code-repository/connection': { ...CONNECTION, status: 'FAILED', lastError: 'no_access' },
+      'GET /code-repository/evidence': [],
+    }))
+
+    expect(await screen.findByText(/Sem acesso aos repositórios/)).toBeInTheDocument()
+  })
+
+  it('says which repository the token cannot see', async () => {
+    render(apiWith({
+      'GET /code-repository/connection': CONNECTION,
+      'GET /code-repository/evidence': [item('branch_protection', 'UNKNOWN', { reason: 'no_access' })],
+    }))
+
+    expect(await screen.findByText(/Sem acesso ao repositório/)).toBeInTheDocument()
+  })
+
+  it('waits ten minutes after the last collection started before another', async () => {
+    const since = new Date(Date.now() - 3 * 60 * 1000).toISOString()
+    render(apiWith({ 'GET /code-repository/connection': { ...CONNECTION, collectingSince: since }, 'GET /code-repository/evidence': [] }))
+
+    expect(await screen.findByRole('button', { name: 'Recolher agora' })).toBeDisabled()
+    expect(screen.getByText(/Pode recolher de novo a partir das/)).toBeInTheDocument()
+  })
+
+  it('ends the wait ten minutes after the collection started', () => {
+    const now = Date.parse('2026-11-24T10:05:00Z')
+    expect(cooldownEnd({ ...CONNECTION, collectingSince: '2026-11-24T10:00:00Z' }, now)).toEqual(new Date('2026-11-24T10:10:00Z'))
+    expect(cooldownEnd({ ...CONNECTION, collectingSince: '2026-11-24T09:50:00Z' }, now)).toBeNull()
+    expect(cooldownEnd(CONNECTION, now)).toBeNull()
   })
 
   it('warns when only part of the account was checked', async () => {

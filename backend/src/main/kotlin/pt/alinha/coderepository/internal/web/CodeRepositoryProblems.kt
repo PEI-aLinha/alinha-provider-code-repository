@@ -15,6 +15,7 @@ import pt.alinha.coderepository.internal.InvalidInstallState
 import pt.alinha.coderepository.internal.NotConnected
 import pt.alinha.coderepository.internal.SecretsUnavailable
 import pt.alinha.coderepository.internal.TokenRequired
+import pt.alinha.coderepository.internal.TooSoon
 import pt.alinha.coderepository.internal.TooManyInvites
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpHeaders
@@ -51,6 +52,11 @@ class CodeRepositoryProblems {
     @ExceptionHandler
     fun running(e: CollectionRunning) =
         problem(HttpStatus.CONFLICT, "COLLECTION_RUNNING", "Já está a decorrer uma recolha. Aguarde que termine.")
+
+    @ExceptionHandler
+    fun tooSoon(e: TooSoon): ResponseEntity<ProblemDetail> = ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .header(HttpHeaders.RETRY_AFTER, e.retryAfter.seconds.toString())
+        .body(problem(HttpStatus.TOO_MANY_REQUESTS, "TOO_SOON", "A última recolha foi há pouco. Tente daqui a alguns minutos."))
 
     @ExceptionHandler
     fun noSecrets(e: SecretsUnavailable) = problem(
