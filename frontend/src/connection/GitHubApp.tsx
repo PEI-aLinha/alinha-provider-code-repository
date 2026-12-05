@@ -29,7 +29,7 @@ export function InstallAppButton() {
         </Button>
       </div>
       {(problem || start.isError) && (
-        <p role="alert" className="text-[0.875rem] font-semibold text-danger">{problem ?? errorMessage(start.error)}</p>
+        <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{problem ?? errorMessage(start.error)}</p>
       )}
     </div>
   )
