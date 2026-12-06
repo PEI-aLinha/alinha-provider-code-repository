@@ -133,7 +133,7 @@ export function ConnectForm({ current, onDone, onCancel }: { current?: Connectio
         )}
       </Field>
 
-      <details className="rounded-xl border border-line-soft px-4 py-3 text-[0.875rem] text-ink-soft">
+      <details className="rounded-xl border border-line-soft px-4 py-3 text-[0.9375rem] text-ink-soft">
         <summary className="cursor-pointer font-semibold text-ink">Como criar um token só de leitura</summary>
         {host === 'github' ? (
           <ol className="mt-2 list-decimal space-y-1 pl-5">
@@ -153,7 +153,7 @@ export function ConnectForm({ current, onDone, onCancel }: { current?: Connectio
         )}
       </details>
 
-      {problem && <p role="alert" className="text-[0.875rem] font-semibold text-danger">{problem}</p>}
+      {problem && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{problem}</p>}
 
       <div className="flex flex-wrap gap-3">
         <Button type="submit" disabled={connect.isPending}>{connect.isPending ? 'A ligar…' : current ? 'Guardar e recolher' : 'Ligar e recolher'}</Button>

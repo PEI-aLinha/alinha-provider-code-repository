@@ -44,7 +44,7 @@ export function AssignmentPanel({ assignment, canAssign }: { assignment: Assignm
           com o pedido.
         </p>
       ) : (
-        <p className="text-[0.875rem] text-ink-soft">
+        <p className="text-[0.9375rem] text-ink-soft">
           Se for outra pessoa a tratar do código (por exemplo, quem gere os sistemas), enviamos-lhe um email a pedir que
           ligue o repositório. Precisa de ter acesso à organização na aLinha.
         </p>
@@ -57,7 +57,7 @@ export function AssignmentPanel({ assignment, canAssign }: { assignment: Assignm
                 autoComplete="email" onChange={(e) => setEmail(e.target.value)} />
             )}
           </Field>
-          {problem && <p role="alert" className="text-[0.875rem] font-semibold text-danger">{problem}</p>}
+          {problem && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{problem}</p>}
           <div className="flex flex-wrap gap-3">
             <Button type="submit" variant="secondary" disabled={assign.isPending}>
               {assign.isPending ? 'A enviar…' : 'Enviar pedido'}
