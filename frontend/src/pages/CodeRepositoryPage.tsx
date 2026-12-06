@@ -15,6 +15,9 @@ const POLL_MS = 4000
 /** Same deadline as the backend: a collection PENDING for longer is treated as lost and may be started again. */
 const STALE_MS = 15 * 60 * 1000
 
+/** A collection usually takes under a minute: past this, say it is taking longer. */
+const SLOW_MS = 2 * 60 * 1000
+
 /** Same as the backend's MANUAL_COOLDOWN: a manual collection waits this long after the last one started. */
 const COOLDOWN_MS = 10 * 60 * 1000
 
@@ -34,6 +37,13 @@ function useRerenderAt(at: Date | null) {
     const timer = setTimeout(() => setTick((tick) => tick + 1), Math.max(0, time - Date.now()) + 100)
     return () => clearTimeout(timer)
   }, [time])
+}
+
+/** When a running collection starts counting as slow, or null when it is not running or already slow. */
+function slowAt(connection: Connection, now = Date.now()): Date | null {
+  if (connection.status !== 'PENDING' || !connection.collectingSince) return null
+  const at = new Date(connection.collectingSince).getTime() + SLOW_MS
+  return at > now ? new Date(at) : null
 }
 
 export function isRunning(connection: Connection, now = Date.now()): boolean {
@@ -146,8 +156,12 @@ function ConnectionCard({ connection, canConnect, onEdit }: { connection: Connec
   const disconnect = useApiMutation<void, void>({ method: 'DELETE', path: '/code-repository/connection', invalidates,
     onSuccess: () => setConfirming(false) })
   const pending = isRunning(connection)
+  // PENDING past the backend's deadline: the collection was lost, so it no longer shows as running.
+  const lost = connection.status === 'PENDING' && !pending
+  const slowFrom = slowAt(connection)
   const waitUntil = pending ? null : cooldownEnd(connection)
   useRerenderAt(waitUntil)
+  useRerenderAt(slowFrom)
   const actionError = collect.error ?? disconnect.error
 
   return (
@@ -163,8 +177,8 @@ function ConnectionCard({ connection, canConnect, onEdit }: { connection: Connec
                 : 'Todos os repositórios que o token consegue ver'}
           </p>
         </div>
-        <Badge tone={connection.status === 'FAILED' ? 'dark' : connection.status === 'ACTIVE' ? 'signal' : 'neutral'}>
-          {STATUS_LABEL[connection.status]}
+        <Badge tone={connection.status === 'FAILED' || lost ? 'dark' : connection.status === 'ACTIVE' ? 'signal' : 'neutral'}>
+          {lost ? 'Não terminou' : STATUS_LABEL[connection.status]}
         </Badge>
       </div>
 
@@ -178,6 +192,14 @@ function ConnectionCard({ connection, canConnect, onEdit }: { connection: Connec
       </dl>
 
       {connection.status === 'FAILED' && <p role="alert" className="text-[0.875rem] font-semibold text-danger">{errorText(connection.lastError, connection.auth)}</p>}
+      {pending && !!connection.collectingSince && slowFrom === null && (
+        <Note>A recolha está a demorar mais do que o habitual. Pode sair desta página: o resultado aparece aqui quando terminar.</Note>
+      )}
+      {lost && (
+        <p role="alert" className="text-[0.875rem] font-semibold text-danger">
+          A última recolha não terminou. Recolha de novo; se voltar a acontecer, contacte o suporte.
+        </p>
+      )}
       {connection.truncated && (
         <Note>A conta tem mais de 20 repositórios: verificámos só os primeiros. Indique quais quer verificar em “Alterar ligação”.</Note>
       )}
