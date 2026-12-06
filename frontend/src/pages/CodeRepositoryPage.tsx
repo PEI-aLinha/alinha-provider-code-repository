@@ -177,7 +177,7 @@ function ConnectionCard({ connection, canConnect, onEdit }: { connection: Connec
         <dd className="text-ink">Todos os dias</dd>
       </dl>
 
-      {connection.status === 'FAILED' && <p role="alert" className="text-[0.875rem] font-semibold text-danger">{errorText(connection.lastError)}</p>}
+      {connection.status === 'FAILED' && <p role="alert" className="text-[0.875rem] font-semibold text-danger">{errorText(connection.lastError, connection.auth)}</p>}
       {connection.truncated && (
         <Note>A conta tem mais de 20 repositórios: verificámos só os primeiros. Indique quais quer verificar em “Alterar ligação”.</Note>
       )}
