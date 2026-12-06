@@ -151,6 +151,37 @@ describe('CodeRepositoryPage', () => {
     expect(await screen.findByRole('button', { name: 'Recolher agora' })).toBeEnabled()
   })
 
+  it('says so when a collection takes longer than usual', async () => {
+    const since = new Date(Date.now() - 3 * 60 * 1000).toISOString()
+    render(apiWith({
+      'GET /code-repository/connection': { ...CONNECTION, status: 'PENDING', collectingSince: since },
+      'GET /code-repository/evidence': [],
+    }))
+
+    expect(await screen.findByText(/está a demorar mais do que o habitual/)).toBeInTheDocument()
+  })
+
+  it('does not call a fresh collection slow', async () => {
+    render(apiWith({
+      'GET /code-repository/connection': { ...CONNECTION, status: 'PENDING', collectingSince: new Date().toISOString() },
+      'GET /code-repository/evidence': [],
+    }))
+
+    expect(await screen.findByRole('button', { name: 'A recolher…' })).toBeDisabled()
+    expect(screen.queryByText(/está a demorar/)).not.toBeInTheDocument()
+  })
+
+  it('explains a collection that never finished, instead of still showing it as running', async () => {
+    const since = new Date(Date.now() - 16 * 60 * 1000).toISOString()
+    render(apiWith({
+      'GET /code-repository/connection': { ...CONNECTION, status: 'PENDING', collectingSince: since },
+      'GET /code-repository/evidence': [],
+    }))
+
+    expect(await screen.findByText('A última recolha não terminou. Recolha de novo; se voltar a acontecer, contacte o suporte.')).toBeInTheDocument()
+    expect(screen.queryByText('A recolher…')).not.toBeInTheDocument()
+  })
+
   it('counts only a recent PENDING as running', () => {
     const now = Date.parse('2026-11-24T10:20:00Z')
     expect(isRunning({ ...CONNECTION, status: 'PENDING', collectingSince: '2026-11-24T10:10:00Z' }, now)).toBe(true)

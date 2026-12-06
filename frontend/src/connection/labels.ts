@@ -40,23 +40,39 @@ export const STATUS_LABEL: Record<Connection['status'], string> = {
   FAILED: 'A última recolha falhou',
 }
 
+/** A fault on the platform side (secrets store, worker set-up): nothing the person can fix in the connection. */
+const PLATFORM_FAULT = 'A recolha não está disponível neste momento. Tente mais tarde; se continuar, contacte o suporte.'
+
 const ERROR_TEXT: Record<string, string> = {
   invalid_credentials: 'O token foi recusado: pode ter expirado ou sido revogado. Crie um novo e altere a ligação.',
   installation_not_found: 'A aplicação do GitHub já não está instalada nesta conta. Instale-a de novo ou ligue com um token.',
   provider_not_configured: 'A ligação pela aplicação do GitHub não está disponível neste momento. Ligue com um token.',
   host_not_allowed: 'O endereço do servidor não é um endereço público da internet. Indique o endereço com que acede ao GitLab.',
+  host_not_found: 'Não encontrámos o servidor indicado. Confirme o endereço do GitLab em “Alterar ligação”.',
   connection_not_found: 'Não encontrámos o token guardado. Altere a ligação e cole o token de novo.',
-  no_access: 'Sem acesso aos repositórios indicados: o token não os consegue ver. Confirme que os repositórios existem e que o token (ou a aplicação) tem acesso a eles.',
+  no_access: 'Sem acesso aos repositórios indicados: o token não os consegue ver. Confirme que os repositórios existem e que o token tem acesso a eles.',
   no_repositories: 'O token não vê nenhum repositório desta organização. Confirme o nome e os repositórios a que o token dá acesso.',
   invalid_scope: 'A organização ou os repositórios indicados não são válidos. Reveja a ligação.',
   unsupported_host: 'Esta plataforma ainda não é suportada.',
   invalid_result: 'Recebemos uma resposta inesperada. Tente recolher de novo.',
   transient_error: 'A plataforma não respondeu a tempo. Tente recolher de novo dentro de alguns minutos.',
   publish_failed: 'Não foi possível iniciar a recolha. Tente de novo dentro de alguns minutos.',
+  response_too_large: 'A plataforma devolveu demasiados dados de uma vez. Indique menos repositórios em “Alterar ligação”.',
+  secrets_unavailable: PLATFORM_FAULT,
+  invalid_connection_ref: PLATFORM_FAULT,
+  unknown_provider: PLATFORM_FAULT,
 }
 
-export function errorText(code: string | null | undefined): string {
-  return (code && ERROR_TEXT[code]) || 'Algo correu mal na recolha. Tente de novo; se continuar, contacte o suporte.'
+/** For a connection made with the GitHub app: the same failures, without asking for a token it does not have. */
+const APP_ERROR_TEXT: Record<string, string> = {
+  invalid_credentials: 'A aplicação do GitHub deixou de ter acesso a esta conta. Instale-a de novo.',
+  no_access: 'Sem acesso aos repositórios indicados. Nas definições da aplicação do GitHub, dê-lhe acesso a esses repositórios.',
+  no_repositories: 'A aplicação do GitHub não tem acesso a nenhum repositório. Nas definições da aplicação no GitHub, escolha os repositórios a verificar.',
+}
+
+export function errorText(code: string | null | undefined, auth?: Connection['auth']): string {
+  const own = auth === 'app' && code ? APP_ERROR_TEXT[code] : undefined
+  return own ?? ((code && ERROR_TEXT[code]) || 'Algo correu mal na recolha. Tente de novo; se continuar, contacte o suporte.')
 }
 
 /** Details from the worker, as short sentences. Unknown keys are ignored. */
