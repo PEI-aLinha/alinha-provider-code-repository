@@ -430,7 +430,7 @@ class CodeRepositoryConnectionOptionsIntegrationTest {
 
     private fun audit(action: String): List<String> = jdbc.queryForList(
         "select details::text from audit.audit_event where tenant_id = ?::uuid and action = ?", String::class.java, tenant, action,
-    )
+    ).requireNoNulls()
 
     private fun rowsMentioning(text: String): Int = jdbc.queryForObject(
         """select (select count(*) from coderepository.github_app_install i where i::text like ?)

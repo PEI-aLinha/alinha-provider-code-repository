@@ -11,9 +11,9 @@ import org.springframework.stereotype.Component
  */
 @Component
 class GitHubAppSettings(
-    @Value("\${GITHUB_APP_SLUG:}") val slug: String,
-    @Value("\${GITHUB_APP_CLIENT_ID:}") val clientId: String,
-    @Value("\${code-repository.github-app.client-secret:}") val clientSecret: String,
+    @param:Value("\${GITHUB_APP_SLUG:}") val slug: String,
+    @param:Value("\${GITHUB_APP_CLIENT_ID:}") val clientId: String,
+    @param:Value("\${code-repository.github-app.client-secret:}") val clientSecret: String,
 ) {
     val available: Boolean get() = SLUG.matches(slug) && clientId.isNotBlank() && clientSecret.isNotBlank()
 

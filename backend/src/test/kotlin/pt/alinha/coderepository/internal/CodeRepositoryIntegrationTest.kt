@@ -478,7 +478,7 @@ class CodeRepositoryIntegrationTest {
 
     private fun audit(action: String): List<String> = jdbc.queryForList(
         "select details::text from audit.audit_event where tenant_id = ?::uuid and action = ?", String::class.java, tenant, action,
-    )
+    ).requireNoNulls()
 
     private fun countEvidence(): Int = jdbc.queryForObject(
         "select count(*) from coderepository.evidence where tenant_id = ?::uuid", Int::class.java, tenant,
