@@ -15,6 +15,7 @@ import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.testcontainers.postgresql.PostgreSQLContainer
 import pt.alinha.coderepository.CodeRepositoryPlugin
+import pt.alinha.coderepository.internal.assistant.GetCodeRepositoryStatusTool
 import pt.alinha.coderepository.internal.github.GitHubAppService
 import pt.alinha.coderepository.internal.github.GitHubAppSettings
 import pt.alinha.coderepository.internal.github.GitHubInstallationVerifier
@@ -128,7 +129,7 @@ class FakeInstallationVerifier : GitHubInstallationVerifier {
     AuditActor::class, JpaAuditTrail::class,
     CodeRepositoryPlugin::class, ConnectionService::class, CollectionResultListener::class, CollectionScheduler::class,
     AssignmentService::class, GitHubAppService::class,
-    CodeRepositoryApiImpl::class, CodeRepositoryController::class, CodeRepositoryProblems::class,
+    CodeRepositoryApiImpl::class, GetCodeRepositoryStatusTool::class, CodeRepositoryController::class, CodeRepositoryProblems::class,
 )
 class CodeRepositoryTestApplication {
     /** @Async listeners run on the caller's thread, so a test sees their effect as soon as the call returns. */
