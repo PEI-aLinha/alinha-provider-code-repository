@@ -4,6 +4,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -32,6 +33,7 @@ import pt.alinha.pluginapi.TenantId
 import pt.alinha.pluginapi.EvidenceCollected
 import pt.alinha.pluginapi.EvidenceOutcome
 import pt.alinha.pluginapi.EvidenceStrength
+import pt.alinha.pluginapi.EvidenceWithdrawn
 import java.time.Instant
 import java.util.UUID
 
@@ -396,6 +398,109 @@ class CodeRepositoryIntegrationTest {
         call("responsible") { mvc.get(CONNECTION) { it() } }.andExpect { status { isNoContent() } }
     }
 
+    // -- what a collection may claim ----------------------------------------------------------------------------
+
+    @Test
+    fun `a control with a check that could not be read is not announced as satisfied, only its failures`() {
+        connect(repositories = listOf("acme/api", "acme/web"))
+
+        complete(
+            lastJob().id,
+            resultOf(
+                "acme/api" to mapOf("branch_protection" to "PASS", "secret_scanning" to "PASS"),
+                "acme/web" to mapOf("branch_protection" to "UNKNOWN", "secret_scanning" to "FAIL"),
+            ),
+        )
+
+        // branch_protection of acme/web feeds PR.SP-4-S and ID.GA-9-E: nobody can say they are satisfied.
+        assertThat(announcedFor(tenant).map { it.outcome to it.controlIds }).containsExactlyInAnyOrder(
+            EvidenceOutcome.SATISFIED to setOf("PR.SP-4-E"),
+            EvidenceOutcome.NOT_SATISFIED to setOf("PR.SP-4-S", "PR.SP-4-E"),
+        )
+        // The provider still keeps every result as it was.
+        assertThat(countEvidence()).isEqualTo(4)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        // reason, byDesign as the worker sent it, whether the other checks may still be called satisfied
+        "not_available, true, true",
+        "not_available, , false",
+        "not_available, false, false",
+        "not_available, 'yes', false",
+        "no_permission, , false",
+        "no_access, , false",
+        "not_found, , false",
+        "no_default_branch, , false",
+    )
+    fun `only an unknown that is by design lets the other checks of a control say satisfied`(
+        reason: String, byDesign: String?, satisfied: Boolean,
+    ) {
+        connect()
+        val details = buildMap<String, Any> {
+            put("reason", reason)
+            byDesign?.let { put("byDesign", it.toBooleanStrictOrNull() ?: it) }
+        }
+
+        complete(
+            lastJob().id,
+            collectionResult() + (
+                "repositories" to listOf(
+                    mapOf(
+                        "repository" to "acme/api",
+                        "checks" to listOf(
+                            mapOf("check" to "branch_protection", "outcome" to "PASS", "details" to emptyMap<String, Any>()),
+                            mapOf("check" to "required_reviews", "outcome" to "UNKNOWN", "details" to details),
+                        ),
+                    ),
+                )
+                ),
+        )
+
+        // branch_protection feeds PR.SP-4-S and ID.GA-9-E; the unread required_reviews feeds PR.SP-4-S too.
+        assertThat(announcedFor(tenant).single().controlIds)
+            .isEqualTo(if (satisfied) setOf("PR.SP-4-S", "ID.GA-9-E") else setOf("ID.GA-9-E"))
+    }
+
+    @Test
+    fun `a truncated collection announces failures only`() {
+        connect(repositories = emptyList())
+
+        complete(lastJob().id, collectionResult() + ("truncated" to true))
+
+        assertThat(announcedFor(tenant).map { it.outcome }).containsExactly(EvidenceOutcome.NOT_SATISFIED)
+    }
+
+    @Test
+    fun `disconnecting withdraws the evidence`() {
+        connect()
+        complete(lastJob().id, collectionResult())
+
+        call("responsible") { mvc.delete(CONNECTION) { it() } }.andExpect { status { isNoContent() } }
+
+        val withdrawn = withdrawals().single()
+        assertThat(withdrawn.provider).isEqualTo("code-repository")
+        assertThat(withdrawn.occurredAt).isAfterOrEqualTo(announcedFor(tenant).first().occurredAt)
+    }
+
+    @Test
+    fun `replacing every repository or the account withdraws the evidence, keeping some does not`() {
+        connect(repositories = listOf("acme/api", "acme/web"))
+        complete(lastJob().id, collectionResult())
+
+        startedAgo(11)
+        connect(token = null, repositories = listOf("acme/web", "acme/app"))
+        assertThat(withdrawals()).isEmpty()
+
+        complete(lastJob().id, collectionResult(repository = "acme/web"))
+        connect(token = null, repositories = listOf("acme/other"))
+        assertThat(withdrawals()).hasSize(1)
+
+        complete(lastJob().id, collectionResult(repository = "acme/other"))
+        connect(token = null, account = "other", repositories = emptyList())
+        assertThat(withdrawals()).hasSize(2)
+    }
+
     // -- helpers ------------------------------------------------------------------------------------------------
 
     private fun call(role: String, request: ((org.springframework.test.web.servlet.MockHttpServletRequestDsl.() -> Unit)) -> ResultActionsDsl) =
@@ -439,6 +544,21 @@ class CodeRepositoryIntegrationTest {
             ),
         ),
     )
+
+    private fun resultOf(vararg repositories: Pair<String, Map<String, String>>): Map<String, Any?> =
+        collectionResult() + (
+            "repositories" to repositories.map { (name, checks) ->
+                mapOf(
+                    "repository" to name,
+                    "checks" to checks.map { (check, outcome) ->
+                        mapOf("check" to check, "outcome" to outcome, "details" to emptyMap<String, Any>())
+                    },
+                )
+            }
+        )
+
+    private fun withdrawals() =
+        events.stream(EvidenceWithdrawn::class.java).filter { it.tenantId.value.toString() == tenant }.toList()
 
     private fun tenantId() = TenantId(UUID.fromString(tenant))
 

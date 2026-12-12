@@ -10,11 +10,12 @@ import java.nio.file.Path
 import kotlin.io.path.exists
 
 class ControlMappingTest {
-    private val catalogue = CatalogueRegistry(
+    private val registry = CatalogueRegistry(
         repoRoot().resolve("frameworks").toString(),
         ApplicationEventPublisher { },
         TransactionOperations.withoutTransaction(),
-    ).apply { onStartup() }.get("nis2-qnrcs", 1)!!
+    ).apply { onStartup() }
+    private val catalogue = registry.get("nis2-qnrcs", 1)!!
 
     @Test
     fun `every check maps to at least one control`() {
@@ -28,6 +29,17 @@ class ControlMappingTest {
             assertThat(controls).describedAs("control $id").containsKey(id)
             assertThat(controls.getValue(id).technical).describedAs("control $id is technical").isTrue()
         }
+    }
+
+
+    @Test
+    fun `the provider mapping is exactly the evidence map, the single source (alinha#29)`() {
+        val map = registry.evidenceMap("nis2-qnrcs", 1)!!
+        val fromMap = map.providers.single { it.provider == "code-repository" }.checks.associate { it.check to it.controls.toSet() }
+        val fromCode = ControlMapping.CONTROLS.filterValues { it.isNotEmpty() }.mapKeys { it.key.id }
+
+        assertThat(fromCode).isEqualTo(fromMap)
+        assertThat(ControlMapping.VERSION).isEqualTo(map.mappingVersion)
     }
 
     private fun repoRoot(): Path =

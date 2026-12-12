@@ -1,5 +1,6 @@
 package pt.alinha.coderepository.internal
 
+import pt.alinha.coderepository.api.Remediation
 import pt.alinha.coderepository.internal.domain.ConnectionStatus
 import pt.alinha.coderepository.internal.domain.Host
 import pt.alinha.coderepository.internal.domain.Names
@@ -37,6 +38,8 @@ data class EvidenceView(
     val controlIds: List<String>,
     val strength: EvidenceStrength,
     val collectedAt: Instant,
+    /** What / why / how to fix it, only for a `FAIL` (api.RemediationGuide). */
+    val remediation: Remediation? = null,
 )
 
 /**

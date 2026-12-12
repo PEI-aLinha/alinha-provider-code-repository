@@ -317,6 +317,18 @@ describe('CodeRepositoryPage', () => {
     expect(screen.getByText('Verificado todos os dias')).toBeInTheDocument()
   })
 
+  it('shows how to fix a failed check, and nothing for a passed one', async () => {
+    const remediation = { what: 'Há bibliotecas com falhas.', why: 'Atacantes procuram-nas.', how: 'Ative os alertas.' }
+    render(apiWith({
+      'GET /code-repository/connection': CONNECTION,
+      'GET /code-repository/evidence': [{ ...item('dependency_alerts', 'FAIL'), remediation }, item('branch_protection', 'PASS')],
+    }))
+
+    expect(await screen.findByText('Como corrigir')).toBeInTheDocument()
+    expect(screen.getByText('Ative os alertas.')).toBeInTheDocument()
+    expect(screen.getAllByText('Como corrigir')).toHaveLength(1)
+  })
+
   it('lets the responsible person ask someone by email, and shows who was asked', async () => {
     const api = apiWith({
       'GET /code-repository/connection': undefined,

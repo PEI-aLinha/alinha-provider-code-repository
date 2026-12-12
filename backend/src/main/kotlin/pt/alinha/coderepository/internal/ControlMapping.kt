@@ -10,7 +10,7 @@ import pt.alinha.coderepository.internal.domain.CodeCheck
  * bumps [VERSION].
  */
 object ControlMapping {
-    const val VERSION = 1
+    const val VERSION = 2
 
     val CONTROLS: Map<CodeCheck, Set<String>> = mapOf(
         // Changes reach the default branch only through a controlled path.

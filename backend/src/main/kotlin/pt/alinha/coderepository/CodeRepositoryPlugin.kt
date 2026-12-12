@@ -15,7 +15,7 @@ class CodeRepositoryPlugin : AlinhaPlugin {
         name = "Code Repository",
         kind = PluginKind.PROVIDER,
         version = "0.1.0",
-        publishes = setOf("EvidenceCollected"),
+        publishes = setOf("EvidenceCollected", "EvidenceWithdrawn"),
         consumes = setOf("JobCompleted", "JobFailed"),
         permissions = setOf(READ, CONNECT, ASSIGN),
         rolePermissions = mapOf(

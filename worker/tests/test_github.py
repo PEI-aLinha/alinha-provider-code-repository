@@ -145,7 +145,59 @@ def test_secret_scanning_on_a_private_repository_without_the_paid_feature_is_unk
     result = inspect(routes)
 
     assert outcomes(result)["secret_scanning"] is Outcome.UNKNOWN
-    assert details(result, "secret_scanning") == {"reason": "not_available"}
+    assert details(result, "secret_scanning") == {"reason": "not_available", "byDesign": True}
+
+
+def test_secret_scanning_of_unstated_status_on_a_private_repository_is_not_known_to_be_by_design():
+    routes = protected_repo()
+    routes[BASE][1]["private"] = True
+    routes[BASE][1]["security_and_analysis"] = {}
+
+    assert details(inspect(routes), "secret_scanning") == {"reason": "not_available"}
+
+
+PLAN = {"message": "Upgrade to GitHub Pro or make this repository public to enable this feature."}
+NO_PERMISSION = {"message": "Resource not accessible by personal access token"}
+PROTECTION = f"{BASE}/branches/main/protection"
+RULES = f"{BASE}/rules/branches/main"
+
+
+@pytest.mark.parametrize("rules", [(200, []), (403, PLAN)])
+def test_branch_protection_the_plan_does_not_offer_is_unknown_by_design(rules):
+    routes = protected_repo()
+    routes[PROTECTION], routes[RULES] = (403, PLAN), rules
+
+    result = inspect(routes)
+
+    for check in ("branch_protection", "required_reviews"):
+        assert outcomes(result)[check] is Outcome.UNKNOWN
+        assert details(result, check) == {"reason": "not_available", "byDesign": True}
+
+
+@pytest.mark.parametrize("classic, rules", [
+    ((403, NO_PERMISSION), (200, [])),
+    ((403, {}), (200, [])),
+    ((403, PLAN), (403, NO_PERMISSION)),
+    ((403, PLAN), (404, {"message": "Not Found"})),
+])
+def test_branch_protection_that_cannot_be_read_is_not_by_design(classic, rules):
+    routes = protected_repo()
+    routes[PROTECTION], routes[RULES] = classic, rules
+
+    result = inspect(routes)
+
+    for check in ("branch_protection", "required_reviews"):
+        assert outcomes(result)[check] is Outcome.UNKNOWN
+        assert details(result, check) == {"reason": "no_permission"}
+
+
+@pytest.mark.parametrize("path", [f"{BASE}/vulnerability-alerts",
+                                  f"{BASE}/secret-scanning/alerts?state=open&per_page=100"])
+def test_a_refused_alert_check_is_never_by_design(path):
+    routes = protected_repo()
+    routes[path] = (403, PLAN)
+
+    assert all("byDesign" not in check.details for check in inspect(routes).checks)
 
 
 @pytest.mark.parametrize("feature", ["advanced_security", "secret_protection"])

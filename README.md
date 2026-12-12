@@ -55,6 +55,14 @@ as evidence for NIS2/QNRCS controls. It never reads the code.
 4. **Store** (`CollectionResultListener`). The untrusted result is validated (`CollectionResultParser`), mapped to
    controls (`ControlMapping`, versioned; moves into the catalogue with alinha#29), stored in
    `coderepository.evidence`, audited, and one `EvidenceCollected` (plugin-api) is published per `PASS`/`FAIL` row.
+   A control is announced as satisfied only when every check that feeds it was read in every repository: with an
+   `UNKNOWN` or a truncated repository list, only failures are announced for it. The one `UNKNOWN` that does not hold
+   it back carries `details.byDesign` (set by the worker): the plan certainly lacks the feature (GitHub secret scanning
+   disabled on a private repository without the paid product, GitHub's "Upgrade to GitHub Pro" refusal of branch
+   protection, a GitLab scanner missing from the server's own `available` list). Where a lost permission would look the
+   same it is not set, so these still hold the control back: GitLab approval rules refused (403/404, which is also the
+   Free plan), GitLab `securityScanners` null, an empty repository (no default branch). Disconnecting, or replacing every
+   repository or the account, publishes `EvidenceWithdrawn`.
    Strength: `CONTINUOUSLY_VERIFIED` when the daily collection found it and the previous one succeeded within 26
    hours; otherwise `TECHNICALLY_VERIFIED`.
 5. **Every day** (`CollectionScheduler`, every 5 minutes it looks for due tenants). The schedule table is the one
