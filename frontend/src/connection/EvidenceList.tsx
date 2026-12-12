@@ -1,5 +1,5 @@
 import { CircleCheck, CircleHelp, CircleX } from 'lucide-react'
-import { Badge, Card, Eyebrow } from '@alinha/ui'
+import { Badge, Card, Eyebrow, Pager, usePaged } from '@alinha/ui'
 import { CHECK_LABEL, CHECK_WHY, detailText, OUTCOME_LABEL, STRENGTH_LABEL } from './labels'
 import { RemediationBlock } from './RemediationBlock'
 import type { Evidence } from './types'
@@ -19,13 +19,16 @@ const UNKNOWN_TEXT: Record<string, string> = {
   default: 'O acesso dado não tem permissão para ver esta definição.',
 }
 
-/** The last collection, one card per repository. The badge text carries the meaning, not its colour. */
+const REPOSITORIES_PER_PAGE = 5
+
+/** The last collection, one card per repository, five per page. The badge text carries the meaning, not its colour. */
 export function EvidenceList({ evidence }: { evidence: Evidence[] }) {
   const byRepository = new Map<string, Evidence[]>()
   for (const item of evidence) byRepository.set(item.repository, [...(byRepository.get(item.repository) ?? []), item])
+  const paged = usePaged([...byRepository], REPOSITORIES_PER_PAGE)
   return (
     <div className="flex flex-col gap-4">
-      {[...byRepository].map(([repository, items]) => (
+      {paged.shown.map(([repository, items]) => (
         <Card key={repository} className="p-5">
           <Eyebrow as="h3">{repository}</Eyebrow>
           <ul className="mt-3 divide-y divide-line-soft">
@@ -54,6 +57,7 @@ export function EvidenceList({ evidence }: { evidence: Evidence[] }) {
           </ul>
         </Card>
       ))}
+      <Pager page={paged.page} pageSize={REPOSITORIES_PER_PAGE} total={paged.total} onPage={paged.setPage} className="rounded-lg border" />
     </div>
   )
 }
