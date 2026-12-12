@@ -22,6 +22,9 @@ import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 import org.springframework.web.context.request.RequestContextHolder
 import pt.alinha.coderepository.api.CodeRepositoryApi
+import pt.alinha.coderepository.internal.assistant.GetCodeRepositoryStatusTool
+import pt.alinha.core.access.Permissions
+import pt.alinha.core.aigateway.AssistantCaller
 import pt.alinha.core.jobs.JobCompleted
 import pt.alinha.core.jobs.JobError
 import pt.alinha.core.jobs.JobFailed
@@ -59,6 +62,7 @@ class CodeRepositoryIntegrationTest {
     @Autowired private lateinit var api: CodeRepositoryApi
     @Autowired private lateinit var tenants: TenantContext
     @Autowired private lateinit var events: ApplicationEvents
+    @Autowired private lateinit var statusTool: GetCodeRepositoryStatusTool
 
     private lateinit var tenant: String
 
@@ -394,6 +398,61 @@ class CodeRepositoryIntegrationTest {
         assertThat(audit("code-repository.evidence-collected")).isEmpty()
         call("responsible") { mvc.get(EVIDENCE) { it() } }.andExpect { jsonPath("$.length()") { value(0) } }
         call("responsible") { mvc.get(CONNECTION) { it() } }.andExpect { status { isNoContent() } }
+    }
+
+    // -- assistant tool (ADR 0023) ------------------------------------------------------------------------------
+
+    private fun status(
+        granted: Array<String> = arrayOf("code-repository:read"),
+        callerTenant: TenantId = tenantId(),
+        requestTenant: TenantId = tenantId(),
+    ): String? = outsideRequest {
+        val caller = AssistantCaller(
+            callerTenant,
+            object : Permissions { override fun has(resource: String, action: String) = "$resource:$action" in granted },
+            "someone",
+        )
+        tenants.runAs(requestTenant) { statusTool.call(caller, emptyMap())?.facts }
+    }?.joinToString("\n") { "${it.label}: ${it.value}" }
+
+    @Test
+    fun `get_code_repository_status says so when nothing is connected`() {
+        assertThat(status()).isEqualTo("Repositório de código: não ligado")
+    }
+
+    @Test
+    fun `get_code_repository_status shows the connection and the checks' counts, never names or the token`() {
+        connect()
+        complete(lastJob().id, collectionResult())
+
+        val text = status()!!
+
+        assertThat(text).contains("Ligação: ligado: GitHub, token só de leitura")
+            .contains("Estado da última recolha: concluída")
+            .contains("Última recolha concluída: 20")
+            .contains("Proteção do ramo principal: 1 em conformidade, 0 em falha, 0 sem acesso")
+            .contains("Alertas de dependências: 0 em conformidade, 1 em falha, 0 sem acesso; alertas críticos ou altos em aberto: 2")
+            .contains("Deteção de segredos: 0 em conformidade, 0 em falha, 1 sem acesso")
+            .doesNotContain(TOKEN).doesNotContain("acme").doesNotContain("main").doesNotContain("ID.GA")
+    }
+
+    @Test
+    fun `get_code_repository_status shows a pending collection and a failed one's code`() {
+        connect()
+        assertThat(status()).contains("Estado da última recolha: em curso").contains("ainda nenhuma")
+
+        fail(lastJob().id, "invalid_credentials")
+
+        assertThat(status()).contains("Estado da última recolha: falhou (invalid_credentials)")
+    }
+
+    @Test
+    fun `get_code_repository_status is null without permission and for another organization`() {
+        connect()
+
+        assertThat(status(granted = emptyArray())).isNull()
+        assertThat(status(requestTenant = TenantId(UUID.randomUUID()))).isNull()
+        assertThat(status(callerTenant = TenantId(UUID.randomUUID()))).isNull()
     }
 
     // -- helpers ------------------------------------------------------------------------------------------------
