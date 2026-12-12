@@ -49,6 +49,7 @@ class ConnectionService(
     private val tenants: TenantContext,
     private val correlation: CorrelationContext,
     private val json: JsonMapper,
+    private val mapping: ControlMapping,
     private val clock: Clock = Clock.systemUTC(),
 ) {
 
@@ -203,6 +204,7 @@ class ConnectionService(
         } else {
             EvidenceStrength.TECHNICALLY_VERIFIED
         }
+        val mappingVersion = mapping.version()
         val stored = parsed.outcomes.map { outcome ->
             evidence.save(
                 EvidenceEntity(
@@ -213,9 +215,9 @@ class ConnectionService(
                     check = outcome.check,
                     outcome = outcome.outcome,
                     details = json.writeValueAsString(outcome.details),
-                    controlIds = ControlMapping.controlsFor(outcome.check),
+                    controlIds = mapping.controlsFor(outcome.check),
                     strength = strength,
-                    mappingVersion = ControlMapping.VERSION,
+                    mappingVersion = mappingVersion,
                     collectedAt = now,
                 ),
             )
@@ -231,7 +233,7 @@ class ConnectionService(
                 "pass" to stored.count { it.outcome == Outcome.PASS },
                 "fail" to stored.count { it.outcome == Outcome.FAIL },
                 "unknown" to stored.count { it.outcome == Outcome.UNKNOWN },
-                "mappingVersion" to ControlMapping.VERSION,
+                "mappingVersion" to mappingVersion,
                 "strength" to strength.name,
             ),
         )
@@ -239,7 +241,7 @@ class ConnectionService(
         // something that feeds it was not read: a pass would answer a failure that may still be there. The exception is
         // an UNKNOWN the worker marks `byDesign` (the plan does not offer the feature): it can hide no failure.
         val unread = parsed.outcomes.filter { it.outcome == Outcome.UNKNOWN && it.details["byDesign"] != true }
-            .flatMap { ControlMapping.controlsFor(it.check) }.toSet()
+            .flatMap { mapping.controlsFor(it.check) }.toSet()
         stored.filter { it.outcome != Outcome.UNKNOWN }.forEach {
             val controls = when {
                 it.outcome == Outcome.FAIL -> it.controlIds

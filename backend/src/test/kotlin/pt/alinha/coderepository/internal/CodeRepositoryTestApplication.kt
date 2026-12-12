@@ -29,6 +29,7 @@ import pt.alinha.core.access.internal.RequiresPermissionInterceptor
 import pt.alinha.core.access.internal.RolePermissionRegistry
 import pt.alinha.core.access.internal.SecurityConfig
 import pt.alinha.core.audit.internal.AuditActor
+import pt.alinha.core.compliance.CatalogueRegistry
 import pt.alinha.core.audit.internal.JpaAuditTrail
 import pt.alinha.core.jobs.JobDispatcher
 import pt.alinha.core.jobs.JobRequest
@@ -129,7 +130,7 @@ class FakeInstallationVerifier : GitHubInstallationVerifier {
     TenantWebConfig::class, TenantResolutionInterceptor::class, JwtTenantContext::class,
     HibernateTenantResolver::class, CorrelationIdFilter::class, ScopedCorrelationContext::class,
     AuditActor::class, JpaAuditTrail::class,
-    CodeRepositoryPlugin::class, ConnectionService::class, CollectionResultListener::class, CollectionScheduler::class,
+    CodeRepositoryPlugin::class, CatalogueRegistry::class, ControlMapping::class, ConnectionService::class, CollectionResultListener::class, CollectionScheduler::class,
     AssignmentService::class, GitHubAppService::class,
     CodeRepositoryApiImpl::class, GetCodeRepositoryStatusTool::class, GetCodeRepositoryFixesTool::class, CodeRepositoryBriefing::class, CodeRepositoryController::class, CodeRepositoryProblems::class,
 )
@@ -166,12 +167,18 @@ class CodeRepositoryTestApplication {
 }
 
 object CodeRepositoryDatabase {
+    private fun frameworksDir(): java.nio.file.Path =
+        generateSequence(java.nio.file.Path.of("").toAbsolutePath()) { it.parent }
+            .first { java.nio.file.Files.exists(it.resolve("settings.gradle.kts")) }.resolve("frameworks")
+
     val postgres: PostgreSQLContainer = PostgreSQLContainer("postgres:17").apply { start() }
 
     fun register(registry: DynamicPropertyRegistry) {
         registry.add("spring.datasource.url", postgres::getJdbcUrl)
         registry.add("spring.datasource.username", postgres::getUsername)
         registry.add("spring.datasource.password", postgres::getPassword)
+        // The real catalogues and evidence maps: what a provider announces is what production announces.
+        registry.add("alinha.frameworks.dir") { frameworksDir().toString() }
         registry.add("spring.jpa.hibernate.ddl-auto") { "validate" }
         registry.add("spring.jpa.open-in-view") { "false" }
         registry.add("spring.flyway.locations") { "classpath:db/migration" }

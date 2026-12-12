@@ -61,6 +61,7 @@ class CodeRepositoryIntegrationTest {
     }
 
     @Autowired private lateinit var mvc: MockMvc
+    @Autowired private lateinit var catalogues: pt.alinha.core.compliance.CatalogueRegistry
     @Autowired private lateinit var jdbc: JdbcTemplate
     @Autowired private lateinit var secrets: FakeSecretStore
     @Autowired private lateinit var jobs: FakeJobDispatcher
@@ -222,7 +223,8 @@ class CodeRepositoryIntegrationTest {
             jsonPath("$.length()") { value(3) }
             jsonPath("$[0].check") { value("branch_protection") }
             jsonPath("$[0].outcome") { value("PASS") }
-            jsonPath("$[0].controlIds[0]") { value("ID.GA-9-E") }
+            jsonPath("$[0].controlIds.length()") { value(3) }
+            jsonPath("$[0].controlIds[1]") { value("ID.GA-9-E") }
             jsonPath("$[0].strength") { value("TECHNICALLY_VERIFIED") }
             jsonPath("$[1].details.openCriticalOrHigh") { value(2) }
         }
@@ -426,7 +428,7 @@ class CodeRepositoryIntegrationTest {
         // branch_protection of acme/web feeds PR.SP-4-S and ID.GA-9-E: nobody can say they are satisfied.
         assertThat(announcedFor(tenant).map { it.outcome to it.controlIds }).containsExactlyInAnyOrder(
             EvidenceOutcome.SATISFIED to setOf("PR.SP-4-E"),
-            EvidenceOutcome.NOT_SATISFIED to setOf("PR.SP-4-S", "PR.SP-4-E"),
+            EvidenceOutcome.NOT_SATISFIED to setOf("PR.SP-4-S", "PR.SP-4-E", "EP.DEV-4"),
         )
         // The provider still keeps every result as it was.
         assertThat(countEvidence()).isEqualTo(4)
@@ -470,7 +472,25 @@ class CodeRepositoryIntegrationTest {
 
         // branch_protection feeds PR.SP-4-S and ID.GA-9-E; the unread required_reviews feeds PR.SP-4-S too.
         assertThat(announcedFor(tenant).single().controlIds)
-            .isEqualTo(if (satisfied) setOf("PR.SP-4-S", "ID.GA-9-E") else setOf("ID.GA-9-E"))
+            .isEqualTo(if (satisfied) setOf("PR.SP-4-S", "ID.GA-9-E", "EP.DEV-4") else setOf("ID.GA-9-E"))
+    }
+
+    @Test
+    fun `a collection reaches the essential practices assessment too, with its EP control ids`() {
+        connect()
+
+        complete(lastJob().id, collectionResult())
+
+        val announced = announcedFor(tenant)
+        // dependency_alerts failed: updated software (EP.DEV-1) and the NIS2 vulnerability controls; branch_protection passed.
+        assertThat(announced.map { it.outcome to it.controlIds }).containsExactlyInAnyOrder(
+            EvidenceOutcome.NOT_SATISFIED to setOf("ID.AR-1-B", "ID.AR-7-B", "ID.AR-7-E", "EP.DEV-1"),
+            EvidenceOutcome.SATISFIED to setOf("ID.GA-9-E"),
+        )
+        val stored = jdbc.queryForList(
+            "select mapping_version from coderepository.evidence where tenant_id = ?::uuid", Int::class.java, tenant,
+        ).requireNoNulls()
+        assertThat(stored).isNotEmpty().containsOnly(catalogues.evidenceMappingVersion())
     }
 
     @Test
