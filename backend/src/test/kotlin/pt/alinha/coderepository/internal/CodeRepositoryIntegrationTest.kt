@@ -23,7 +23,9 @@ import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 import org.springframework.web.context.request.RequestContextHolder
 import pt.alinha.coderepository.api.CodeRepositoryApi
+import pt.alinha.coderepository.api.RemediationGuide
 import pt.alinha.coderepository.internal.assistant.CodeRepositoryBriefing
+import pt.alinha.coderepository.internal.assistant.GetCodeRepositoryFixesTool
 import pt.alinha.coderepository.internal.assistant.GetCodeRepositoryStatusTool
 import pt.alinha.core.aigateway.BriefingSection
 import pt.alinha.core.aigateway.BriefingStatus
@@ -68,6 +70,7 @@ class CodeRepositoryIntegrationTest {
     @Autowired private lateinit var tenants: TenantContext
     @Autowired private lateinit var events: ApplicationEvents
     @Autowired private lateinit var statusTool: GetCodeRepositoryStatusTool
+    @Autowired private lateinit var fixesTool: GetCodeRepositoryFixesTool
     @Autowired private lateinit var briefingProvider: CodeRepositoryBriefing
 
     private lateinit var tenant: String
@@ -562,6 +565,56 @@ class CodeRepositoryIntegrationTest {
         assertThat(status(granted = emptyArray())).isNull()
         assertThat(status(requestTenant = TenantId(UUID.randomUUID()))).isNull()
         assertThat(status(callerTenant = TenantId(UUID.randomUUID()))).isNull()
+    }
+
+    // -- assistant fixes tool (ADR 0023): the guide's advice for what fails, never generated -----------------------
+
+    private fun fixes(
+        granted: Array<String> = arrayOf("code-repository:read"),
+        callerTenant: TenantId = tenantId(),
+        requestTenant: TenantId = tenantId(),
+    ): String? = outsideRequest {
+        val caller = AssistantCaller(
+            callerTenant,
+            object : Permissions { override fun has(resource: String, action: String) = "$resource:$action" in granted },
+            "someone",
+        )
+        tenants.runAs(requestTenant) { fixesTool.call(caller, emptyMap())?.facts }
+    }?.joinToString("\n") { "${it.label}: ${it.value}" }
+
+    @Test
+    fun `get_code_repository_fixes gives the remediation of each failing check, never names or the token`() {
+        connect()
+        complete(lastJob().id, resultOf("acme/api" to mapOf("dependency_alerts" to "FAIL", "secret_scanning" to "FAIL", "branch_protection" to "PASS")))
+
+        val text = fixes()!!
+        val dependency = RemediationGuide.forCheck("dependency_alerts")!!
+
+        assertThat(text).contains("Alertas de dependências: 1 repositório(s) em falha. ${dependency.what} Porquê: ${dependency.why} Como corrigir: ${dependency.how}")
+            .contains("Deteção de segredos: 1 repositório(s) em falha.")
+            .doesNotContain("Proteção do ramo principal")
+            .doesNotContain(TOKEN).doesNotContain("acme").doesNotContain("main")
+        assertThat(text.lines().first()).startsWith("Deteção de segredos")
+    }
+
+    @Test
+    fun `get_code_repository_fixes is null when nothing fails, or nothing is connected`() {
+        assertThat(fixes()).isNull()
+
+        connect()
+        complete(lastJob().id, resultOf("acme/api" to mapOf("branch_protection" to "PASS", "secret_scanning" to "UNKNOWN")))
+
+        assertThat(fixes()).isNull()
+    }
+
+    @Test
+    fun `get_code_repository_fixes is null without permission and for another organization`() {
+        connect()
+        complete(lastJob().id, collectionResult())
+
+        assertThat(fixes(granted = emptyArray())).isNull()
+        assertThat(fixes(requestTenant = TenantId(UUID.randomUUID()))).isNull()
+        assertThat(fixes(callerTenant = TenantId(UUID.randomUUID()))).isNull()
     }
 
     // -- the consultant's briefing (ADR 0024) -------------------------------------------------------------------
