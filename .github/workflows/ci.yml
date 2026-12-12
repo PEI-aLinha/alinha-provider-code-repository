@@ -14,11 +14,11 @@ permissions:
 
 jobs:
   ci:
-    # Coordinated change with the assistant read tools (root branch feat/agent-reads2): back to @main, in uses: and
-    # main-ref, once the root is merged.
-    uses: PEI-aLinha/alinha/.github/workflows/plugin-ci.yml@feat/agent-reads2
+    # Coordinated change with the consultant's client briefing (root branch feat/agent-brief, core.aigateway
+    # AssistantBriefingProvider): back to @main, in uses: and main-ref, once the root is merged.
+    uses: PEI-aLinha/alinha/.github/workflows/plugin-ci.yml@feat/agent-brief
     with:
-      main-ref: feat/agent-reads2
+      main-ref: feat/agent-brief
       plugin-path: plugins/provider/code-repository
       gradle-project: code-repository
       npm-package: "@alinha/plugin-code-repository"

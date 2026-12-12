@@ -16,18 +16,18 @@ import pt.alinha.core.tenant.TenantContext
 import java.time.LocalDate
 import java.time.ZoneId
 
-private val LISBON: ZoneId = ZoneId.of("Europe/Lisbon")
-private val CODE_REPOSITORY_READ = AssistantPermissionSpec("code-repository", "read")
+internal val LISBON: ZoneId = ZoneId.of("Europe/Lisbon")
+internal val CODE_REPOSITORY_READ = AssistantPermissionSpec("code-repository", "read")
 
-private val HOSTS = mapOf("github" to "GitHub", "gitlab" to "GitLab")
-private val AUTHS = mapOf("app" to "aplicação aLinha", "token" to "token só de leitura")
-private val CHECKS = mapOf(
+internal val HOSTS = mapOf("github" to "GitHub", "gitlab" to "GitLab")
+internal val AUTHS = mapOf("app" to "aplicação aLinha", "token" to "token só de leitura")
+internal val CHECKS = mapOf(
     "branch_protection" to "Proteção do ramo principal",
     "required_reviews" to "Revisões obrigatórias",
     "dependency_alerts" to "Alertas de dependências",
     "secret_scanning" to "Deteção de segredos",
 )
-private const val CRITICAL_OR_HIGH = "openCriticalOrHigh"
+internal const val CRITICAL_OR_HIGH = "openCriticalOrHigh"
 
 /**
  * What the provider shows about the organization (ADR 0023), as `GET /api/code-repository/connection` and `/evidence`
