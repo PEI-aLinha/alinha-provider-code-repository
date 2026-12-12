@@ -23,6 +23,12 @@ import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 import org.springframework.web.context.request.RequestContextHolder
 import pt.alinha.coderepository.api.CodeRepositoryApi
+import pt.alinha.coderepository.internal.assistant.CodeRepositoryBriefing
+import pt.alinha.coderepository.internal.assistant.GetCodeRepositoryStatusTool
+import pt.alinha.core.aigateway.BriefingSection
+import pt.alinha.core.aigateway.BriefingStatus
+import pt.alinha.core.access.Permissions
+import pt.alinha.core.aigateway.AssistantCaller
 import pt.alinha.core.jobs.JobCompleted
 import pt.alinha.core.jobs.JobError
 import pt.alinha.core.jobs.JobFailed
@@ -61,6 +67,8 @@ class CodeRepositoryIntegrationTest {
     @Autowired private lateinit var api: CodeRepositoryApi
     @Autowired private lateinit var tenants: TenantContext
     @Autowired private lateinit var events: ApplicationEvents
+    @Autowired private lateinit var statusTool: GetCodeRepositoryStatusTool
+    @Autowired private lateinit var briefingProvider: CodeRepositoryBriefing
 
     private lateinit var tenant: String
 
@@ -499,6 +507,127 @@ class CodeRepositoryIntegrationTest {
         complete(lastJob().id, collectionResult(repository = "acme/other"))
         connect(token = null, account = "other", repositories = emptyList())
         assertThat(withdrawals()).hasSize(2)
+    }
+
+    // -- assistant tool (ADR 0023) ------------------------------------------------------------------------------
+
+    private fun status(
+        granted: Array<String> = arrayOf("code-repository:read"),
+        callerTenant: TenantId = tenantId(),
+        requestTenant: TenantId = tenantId(),
+    ): String? = outsideRequest {
+        val caller = AssistantCaller(
+            callerTenant,
+            object : Permissions { override fun has(resource: String, action: String) = "$resource:$action" in granted },
+            "someone",
+        )
+        tenants.runAs(requestTenant) { statusTool.call(caller, emptyMap())?.facts }
+    }?.joinToString("\n") { "${it.label}: ${it.value}" }
+
+    @Test
+    fun `get_code_repository_status says so when nothing is connected`() {
+        assertThat(status()).isEqualTo("Repositório de código: não ligado")
+    }
+
+    @Test
+    fun `get_code_repository_status shows the connection and the checks' counts, never names or the token`() {
+        connect()
+        complete(lastJob().id, collectionResult())
+
+        val text = status()!!
+
+        assertThat(text).contains("Ligação: ligado: GitHub, token só de leitura")
+            .contains("Estado da última recolha: concluída")
+            .contains("Última recolha concluída: 20")
+            .contains("Proteção do ramo principal: 1 em conformidade, 0 em falha, 0 sem acesso")
+            .contains("Alertas de dependências: 0 em conformidade, 1 em falha, 0 sem acesso; alertas críticos ou altos em aberto: 2")
+            .contains("Deteção de segredos: 0 em conformidade, 0 em falha, 1 sem acesso")
+            .doesNotContain(TOKEN).doesNotContain("acme").doesNotContain("main").doesNotContain("ID.GA")
+    }
+
+    @Test
+    fun `get_code_repository_status shows a pending collection and a failed one's code`() {
+        connect()
+        assertThat(status()).contains("Estado da última recolha: em curso").contains("ainda nenhuma")
+
+        fail(lastJob().id, "invalid_credentials")
+
+        assertThat(status()).contains("Estado da última recolha: falhou (invalid_credentials)")
+    }
+
+    @Test
+    fun `get_code_repository_status is null without permission and for another organization`() {
+        connect()
+
+        assertThat(status(granted = emptyArray())).isNull()
+        assertThat(status(requestTenant = TenantId(UUID.randomUUID()))).isNull()
+        assertThat(status(callerTenant = TenantId(UUID.randomUUID()))).isNull()
+    }
+
+    // -- the consultant's briefing (ADR 0024) -------------------------------------------------------------------
+
+    private fun briefing(
+        granted: Array<String> = arrayOf("code-repository:read"),
+        callerTenant: TenantId = tenantId(),
+        requestTenant: TenantId = tenantId(),
+    ): BriefingSection? = outsideRequest {
+        val caller = AssistantCaller(
+            callerTenant,
+            object : Permissions { override fun has(resource: String, action: String) = "$resource:$action" in granted },
+        )
+        tenants.runAs(requestTenant) { briefingProvider.briefingFor(caller) }
+    }
+
+    private fun BriefingSection.text() = items.joinToString("\n") { "${it.label}: ${it.value}" }
+
+    @Test
+    fun `the briefing says the repository is not connected and suggests connecting it`() {
+        val section = briefing()!!
+
+        assertThat(section.status).isEqualTo(BriefingStatus.NONE)
+        assertThat(section.text()).isEqualTo("Ligação: não ligado")
+        assertThat(section.nextActions.single().label).isEqualTo("Ligar o repositório de código")
+        assertThat(section.nextActions.single().route).isEqualTo("integrations/code-repository")
+    }
+
+    @Test
+    fun `the briefing shows the connection, the last collection and the checks' counts, never names or the token`() {
+        connect()
+        complete(lastJob().id, collectionResult())
+
+        val section = briefing()!!
+
+        assertThat(section.text()).contains("Ligação: ligado: GitHub, token só de leitura")
+            .contains("Estado da última recolha: concluída")
+            .contains("Proteção do ramo principal: 1 em conformidade, 0 em falha, 0 sem acesso")
+            .contains("Alertas de dependências: 0 em conformidade, 1 em falha, 0 sem acesso")
+            .contains("Deteção de segredos: 0 em conformidade, 0 em falha, 1 sem acesso")
+            .doesNotContain(TOKEN).doesNotContain("acme").doesNotContain("main")
+        assertThat(section.status).isEqualTo(BriefingStatus.ATTENTION)
+        assertThat(section.nextActions.map { it.label }).containsExactly("Rever as verificações do repositório em falha")
+        assertThat(section.items.map { it.route }.toSet()).containsExactly("integrations/code-repository")
+    }
+
+    @Test
+    fun `the briefing is in order when every check passes, and asks to resolve a failed collection`() {
+        connect()
+        assertThat(briefing()!!.text()).contains("Estado da última recolha: em curso")
+
+        fail(lastJob().id, "invalid_credentials")
+
+        val failed = briefing()!!
+        assertThat(failed.text()).contains("Estado da última recolha: falhou (invalid_credentials)")
+        assertThat(failed.status).isEqualTo(BriefingStatus.ATTENTION)
+        assertThat(failed.nextActions.map { it.label }).containsExactly("Resolver a falha da recolha do repositório")
+    }
+
+    @Test
+    fun `the briefing is null without permission and for another organization`() {
+        connect()
+
+        assertThat(briefing(granted = emptyArray())).isNull()
+        assertThat(briefing(requestTenant = TenantId(UUID.randomUUID()))).isNull()
+        assertThat(briefing(callerTenant = TenantId(UUID.randomUUID()))).isNull()
     }
 
     // -- helpers ------------------------------------------------------------------------------------------------
