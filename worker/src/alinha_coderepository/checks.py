@@ -20,6 +20,10 @@ class Outcome(str, Enum):
     # scanning on a private repository without Secret Protection, GitLab approval rules below Premium, GitLab
     # scanners below Ultimate). Both hosts follow this rule: a feature the plan lacks is never a FAIL. A feature
     # the plan offers but that is switched off is a FAIL.
+    #
+    # `details["byDesign"]` marks an UNKNOWN that can hide no failure: the plan certainly lacks the feature. It is left
+    # out whenever a lost permission would look the same (GitLab's 403/404 or null fields), so the core then claims
+    # nothing is satisfied on the controls the check feeds.
     UNKNOWN = "UNKNOWN"
 
 

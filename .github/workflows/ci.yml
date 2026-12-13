@@ -14,9 +14,11 @@ permissions:
 
 jobs:
   ci:
-    uses: PEI-aLinha/alinha/.github/workflows/plugin-ci.yml@main
+    # Coordinated change with root branch feat/close-the-loop: back to @main, in uses: and main-ref, once the root is merged.
+    uses: PEI-aLinha/alinha/.github/workflows/plugin-ci.yml@feat/close-the-loop
     with:
       plugin-path: plugins/provider/code-repository
+      main-ref: feat/close-the-loop
       gradle-project: code-repository
       npm-package: "@alinha/plugin-code-repository"
     secrets:

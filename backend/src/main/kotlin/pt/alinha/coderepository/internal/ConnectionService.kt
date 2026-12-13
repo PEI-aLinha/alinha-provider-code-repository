@@ -5,6 +5,7 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import pt.alinha.coderepository.CodeRepositoryPlugin
+import pt.alinha.coderepository.api.RemediationGuide
 import pt.alinha.coderepository.internal.domain.AuthMethod
 import pt.alinha.coderepository.internal.domain.ConnectionStatus
 import pt.alinha.coderepository.internal.domain.Host
@@ -26,6 +27,7 @@ import pt.alinha.pluginapi.TenantSecretStore
 import pt.alinha.pluginapi.EvidenceCollected
 import pt.alinha.pluginapi.EvidenceOutcome
 import pt.alinha.pluginapi.EvidenceStrength
+import pt.alinha.pluginapi.EvidenceWithdrawn
 import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 import java.time.Duration
@@ -47,6 +49,7 @@ class ConnectionService(
     private val tenants: TenantContext,
     private val correlation: CorrelationContext,
     private val json: JsonMapper,
+    private val mapping: ControlMapping,
     private val clock: Clock = Clock.systemUTC(),
 ) {
 
@@ -125,7 +128,8 @@ class ConnectionService(
     }
 
     /**
-     * Removes the connection, its schedule and the stored credential. Evidence already collected stays. Without OpenBao
+     * Removes the connection, its schedule and the stored credential. Evidence already collected stays here, but is
+     * withdrawn ([EvidenceWithdrawn]): nothing checks it any more. Without OpenBao
      * configured nothing can have been stored, so disconnecting still works; an OpenBao that refuses the delete rolls
      * everything back, so a credential never outlives its connection unnoticed.
      */
@@ -136,6 +140,7 @@ class ConnectionService(
         schedules.findById(tenants.current().value).ifPresent(schedules::delete)
         audit.record("code-repository.disconnected", ENTITY_TYPE, connection.id.toString())
         clearAssignment()
+        withdrawEvidence()
         secretStore.ifAvailable?.delete(CodeRepositoryPlugin.ID)
     }
 
@@ -149,6 +154,8 @@ class ConnectionService(
         if (existing?.isCollecting(now, COLLECTION_DEADLINE) == true) throw CollectionRunning()
         if (secret != null) secrets() // fail before writing anything when OpenBao is not configured
 
+        val replacesEverything = existing != null && !existing.sharesTargets(target)
+
         // save() may merge (assigned id) and return another instance: keep working on the managed one.
         val connection = existing?.apply { reconfigure(target, now) }
             ?: connections.save(ConnectionEntity(UUID.randomUUID(), target, now))
@@ -160,6 +167,7 @@ class ConnectionService(
         )
         // Inside a request: only ever the current tenant's row (CollectionScheduleEntity).
         clearAssignment() // the request is done
+        if (replacesEverything) withdrawEvidence()
         val tenantId = tenants.current().value
         if (!schedules.existsById(tenantId)) schedules.save(CollectionScheduleEntity(tenantId, now.plus(SCHEDULE_INTERVAL)))
         startCollection(connection, now, scheduled = false)
@@ -196,6 +204,7 @@ class ConnectionService(
         } else {
             EvidenceStrength.TECHNICALLY_VERIFIED
         }
+        val mappingVersion = mapping.version()
         val stored = parsed.outcomes.map { outcome ->
             evidence.save(
                 EvidenceEntity(
@@ -206,9 +215,9 @@ class ConnectionService(
                     check = outcome.check,
                     outcome = outcome.outcome,
                     details = json.writeValueAsString(outcome.details),
-                    controlIds = ControlMapping.controlsFor(outcome.check),
+                    controlIds = mapping.controlsFor(outcome.check),
                     strength = strength,
-                    mappingVersion = ControlMapping.VERSION,
+                    mappingVersion = mappingVersion,
                     collectedAt = now,
                 ),
             )
@@ -224,12 +233,22 @@ class ConnectionService(
                 "pass" to stored.count { it.outcome == Outcome.PASS },
                 "fail" to stored.count { it.outcome == Outcome.FAIL },
                 "unknown" to stored.count { it.outcome == Outcome.UNKNOWN },
-                "mappingVersion" to ControlMapping.VERSION,
+                "mappingVersion" to mappingVersion,
                 "strength" to strength.name,
             ),
         )
-        // UNKNOWN is not evidence of anything: the token could not see it.
+        // UNKNOWN is not evidence of anything: the token could not see it. Nor can a control be called satisfied while
+        // something that feeds it was not read: a pass would answer a failure that may still be there. The exception is
+        // an UNKNOWN the worker marks `byDesign` (the plan does not offer the feature): it can hide no failure.
+        val unread = parsed.outcomes.filter { it.outcome == Outcome.UNKNOWN && it.details["byDesign"] != true }
+            .flatMap { mapping.controlsFor(it.check) }.toSet()
         stored.filter { it.outcome != Outcome.UNKNOWN }.forEach {
+            val controls = when {
+                it.outcome == Outcome.FAIL -> it.controlIds
+                parsed.truncated -> emptySet()
+                else -> it.controlIds - unread
+            }
+            if (controls.isEmpty()) return@forEach
             events.publishEvent(
                 EvidenceCollected(
                     tenantId = tenants.current(),
@@ -237,7 +256,7 @@ class ConnectionService(
                     occurredAt = now,
                     provider = CodeRepositoryPlugin.ID,
                     evidenceId = it.id,
-                    controlIds = it.controlIds,
+                    controlIds = controls,
                     outcome = if (it.outcome == Outcome.PASS) EvidenceOutcome.SATISFIED else EvidenceOutcome.NOT_SATISFIED,
                     strength = it.strength,
                 ),
@@ -255,6 +274,12 @@ class ConnectionService(
 
     @Transactional(readOnly = true)
     fun evidence(evidenceId: UUID): EvidenceEntity? = evidence.findById(evidenceId).orElse(null)
+
+    private fun withdrawEvidence() {
+        events.publishEvent(
+            EvidenceWithdrawn(tenants.current(), correlation.current(), Instant.now(clock), CodeRepositoryPlugin.ID),
+        )
+    }
 
     private fun clearAssignment() {
         val assignment = assignments.findFirstBy()?.takeIf { it.isAssigned } ?: return
@@ -319,6 +344,7 @@ class ConnectionService(
         controlIds = controlIds.sorted(),
         strength = strength,
         collectedAt = collectedAt,
+        remediation = RemediationGuide.forCheck(check.id).takeIf { outcome == Outcome.FAIL },
     )
 
     companion object {

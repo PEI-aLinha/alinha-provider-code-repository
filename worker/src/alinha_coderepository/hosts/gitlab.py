@@ -179,8 +179,10 @@ def _scanner(check: Check, project: dict[str, Any] | None, scanner: str, counts_
     if scanner not in enabled:
         # Not offered by the plan (or the server cannot tell) is UNKNOWN; offered but switched off is a real gap.
         available = scanners.get("available")
-        if not isinstance(available, list) or scanner not in available:
+        if not isinstance(available, list):
             return CheckResult(check, Outcome.UNKNOWN, {"reason": "not_available"})
+        if scanner not in available:  # the server's own list of what this project's plan offers
+            return CheckResult(check, Outcome.UNKNOWN, {"reason": "not_available", "byDesign": True})
         return CheckResult(check, Outcome.FAIL, {"enabled": False})
     counts = project.get(counts_key) if project else None
     if not isinstance(counts, dict):

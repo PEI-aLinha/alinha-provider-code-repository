@@ -21,6 +21,9 @@ _ACCOUNT = re.compile(r"[A-Za-z0-9-]{1,39}")
 # Severities that make dependency_alerts FAIL while they are open.
 _BLOCKING_SEVERITIES = "critical,high"
 _PAGE = 100
+# What GitHub's 403 says when the repository's plan has no branch protection (private, on Free). A missing permission
+# says something else, so anything but this stays "no_permission".
+_PLAN_REFUSAL = "upgrade to github pro or make this repository public"
 
 # installation id -> installation access token
 AppToken = Callable[[str], str]
@@ -127,13 +130,18 @@ class GitHub:
         # Only rules that stop a direct push count: `deletion` or `non_fast_forward` alone still let anyone push.
         protected_by_rules = bool(rule_types & {"pull_request", "update"})
         protected = classic.status == 200 or protected_by_rules
+        # The plan has no protection at all here: classic refuses for the plan, and rulesets answer or refuse alike.
+        unoffered = _plan_refusal(classic) and (rules.status == 200 or _plan_refusal(rules))
+        unread: dict[str, bool | str] = (
+            {"reason": "not_available", "byDesign": True} if unoffered else {"reason": "no_permission"})
+
         if protected:
             protection = CheckResult(Check.BRANCH_PROTECTION, Outcome.PASS,
                                      {"classic": classic.status == 200, "rulesets": protected_by_rules})
         elif classic_known and rules.status == 200:
             protection = CheckResult(Check.BRANCH_PROTECTION, Outcome.FAIL, {"classic": False, "rulesets": False})
         else:
-            protection = CheckResult(Check.BRANCH_PROTECTION, Outcome.UNKNOWN, {"reason": "no_permission"})
+            protection = CheckResult(Check.BRANCH_PROTECTION, Outcome.UNKNOWN, dict(unread))
 
         approvals = max(classic_reviews, ruleset_reviews)
         if approvals >= 1:
@@ -141,7 +149,7 @@ class GitHub:
         elif classic_known and rules.status == 200:
             reviews_result = CheckResult(Check.REQUIRED_REVIEWS, Outcome.FAIL, {"requiredApprovals": 0})
         else:
-            reviews_result = CheckResult(Check.REQUIRED_REVIEWS, Outcome.UNKNOWN, {"reason": "no_permission"})
+            reviews_result = CheckResult(Check.REQUIRED_REVIEWS, Outcome.UNKNOWN, dict(unread))
         return protection, reviews_result
 
     def _dependency_alerts(self, path: str) -> CheckResult:
@@ -168,7 +176,9 @@ class GitHub:
         if scanning != "enabled":
             # Free on public repositories; a private one needs GitHub Secret Protection (or Advanced Security).
             if _private(meta) and not _has_paid_secret_scanning(analysis):
-                return CheckResult(Check.SECRET_SCANNING, Outcome.UNKNOWN, {"reason": "not_available"})
+                # "disabled" as GitHub states it; with no status at all it cannot be told, so not "by design".
+                by_design = {"byDesign": True} if scanning == "disabled" else {}
+                return CheckResult(Check.SECRET_SCANNING, Outcome.UNKNOWN, {"reason": "not_available", **by_design})
             return CheckResult(Check.SECRET_SCANNING, Outcome.FAIL,
                                {"enabled": False, "pushProtection": push_protection == "enabled"})
         alerts = self._call(f"{path}/secret-scanning/alerts?state=open&per_page={_PAGE}")
@@ -201,6 +211,10 @@ def _rate_limited(answer: Response) -> bool:
         or "retry-after" in answer.headers
         or "rate limit" in _message(answer).lower()
     )
+
+
+def _plan_refusal(answer: Response) -> bool:
+    return answer.status == 403 and _PLAN_REFUSAL in _message(answer).lower()
 
 
 def _message(answer: Response) -> str:

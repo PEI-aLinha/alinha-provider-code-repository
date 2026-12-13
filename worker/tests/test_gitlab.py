@@ -87,7 +87,18 @@ def test_free_plan_makes_reviews_and_scanners_unknown_not_fail():
 
     for check in (Check.REQUIRED_REVIEWS, Check.DEPENDENCY_ALERTS, Check.SECRET_SCANNING):
         assert checks[check].outcome == Outcome.UNKNOWN
-        assert checks[check].details["reason"] == "not_available"
+        # A 403 or a null field is also what a lost permission looks like: never "by design".
+        assert checks[check].details == {"reason": "not_available"}
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_refused_approval_rules_are_never_by_design(status):
+    routes = protected_project()
+    routes["/api/v4/projects/acme%2Fapi/approval_rules?per_page=100"] = (status, {})
+
+    reviews = outcomes(GitLab(TOKEN, FakeGitLab(routes)).inspect("acme/api"))[Check.REQUIRED_REVIEWS]
+
+    assert (reviews.outcome, reviews.details) == (Outcome.UNKNOWN, {"reason": "not_available"})
 
 
 def test_graphql_errors_are_unknown():
@@ -114,9 +125,18 @@ def test_a_scanner_the_plan_does_not_offer_is_unknown_not_fail():
     checks = outcomes(GitLab(TOKEN, fake).inspect("acme/api"))
 
     assert (checks[Check.DEPENDENCY_ALERTS].outcome, checks[Check.DEPENDENCY_ALERTS].details) == (
-        Outcome.UNKNOWN, {"reason": "not_available"})
+        Outcome.UNKNOWN, {"reason": "not_available", "byDesign": True})
     assert (checks[Check.SECRET_SCANNING].outcome, checks[Check.SECRET_SCANNING].details) == (
         Outcome.FAIL, {"enabled": False})
+
+
+def test_a_scanner_list_the_server_does_not_give_is_not_by_design():
+    body = security(dependency=False)
+    body["data"]["project"]["securityScanners"]["available"] = None
+
+    checks = outcomes(GitLab(TOKEN, FakeGitLab(protected_project(), graphql=(200, body))).inspect("acme/api"))
+
+    assert checks[Check.DEPENDENCY_ALERTS].details == {"reason": "not_available"}
 
 
 def test_open_findings_stay_within_what_the_backend_accepts():

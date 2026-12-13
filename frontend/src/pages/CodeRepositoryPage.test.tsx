@@ -317,6 +317,18 @@ describe('CodeRepositoryPage', () => {
     expect(screen.getByText('Verificado todos os dias')).toBeInTheDocument()
   })
 
+  it('shows how to fix a failed check, and nothing for a passed one', async () => {
+    const remediation = { what: 'Há bibliotecas com falhas.', why: 'Atacantes procuram-nas.', how: 'Ative os alertas.' }
+    render(apiWith({
+      'GET /code-repository/connection': CONNECTION,
+      'GET /code-repository/evidence': [{ ...item('dependency_alerts', 'FAIL'), remediation }, item('branch_protection', 'PASS')],
+    }))
+
+    expect(await screen.findByText('Como corrigir')).toBeInTheDocument()
+    expect(screen.getByText('Ative os alertas.')).toBeInTheDocument()
+    expect(screen.getAllByText('Como corrigir')).toHaveLength(1)
+  })
+
   it('lets the responsible person ask someone by email, and shows who was asked', async () => {
     const api = apiWith({
       'GET /code-repository/connection': undefined,
@@ -348,5 +360,30 @@ describe('CodeRepositoryPage', () => {
     render(api)
     fireEvent.click(await screen.findByRole('button', { name: 'Retirar pedido' }))
     await waitFor(() => expect(api).toHaveBeenCalledWith('/code-repository/assignment', expect.objectContaining({ method: 'DELETE' })))
+  })
+})
+
+describe('CodeRepositoryPage AI questions', () => {
+  const assistant = {
+    'POST /assistant/conversations': { id: 'c1', messages: [] },
+    'POST /assistant/conversations/c1/messages': { id: 'c1', messages: [{ role: 'assistant', text: 'Resposta da IA.', sources: [], organizationSources: [], notAnswered: false, heldForReview: false, createdAt: '2026-12-14T10:00:00Z' }] },
+  }
+
+  it('sends the question clicked to the assistant, also for someone who can only read', async () => {
+    const api = apiWith({ 'GET /code-repository/connection': CONNECTION, 'GET /code-repository/evidence': EVIDENCE, ...assistant }) as unknown as ReturnType<typeof vi.fn>
+    render(api as unknown as PluginHost['api'], (resource, action) => (resource === 'conversation' && action === 'write') || action === 'read')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'O que é mais urgente?' }))
+
+    expect(await screen.findByText('Resposta da IA.')).toBeInTheDocument()
+    const call = api.mock.calls.find(([path]) => path === '/assistant/conversations/c1/messages')!
+    expect(JSON.parse((call[1] as RequestInit).body as string).text).toMatch(/mais urgente/)
+  })
+
+  it('does not offer it to someone who may not use the assistant', async () => {
+    render(apiWith({ 'GET /code-repository/connection': CONNECTION, 'GET /code-repository/evidence': EVIDENCE }), (resource) => resource !== 'conversation')
+
+    await screen.findByText('Ramo principal protegido')
+    expect(screen.queryByRole('button', { name: 'O que é mais urgente?' })).not.toBeInTheDocument()
   })
 })

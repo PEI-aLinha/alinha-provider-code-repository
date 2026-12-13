@@ -124,6 +124,12 @@ class ConnectionEntity(
     fun sameScope(other: Target): Boolean =
         sameAccount(other) && other.repositories.lowercased() == repositories.lowercased()
 
+    /** Whether [other] still looks at something this connection looks at. An empty list is the whole account. */
+    fun sharesTargets(other: Target): Boolean = sameAccount(other) && (
+        repositories.isEmpty() || other.repositories.isEmpty() ||
+            repositories.lowercased().any { it in other.repositories.lowercased() }
+        )
+
     fun reconfigure(target: Target, at: Instant) {
         // Evidence of another account, or of repositories no longer (or not yet) in scope, is not this connection's
         // picture any more: hide it until a collection of the new scope completes.

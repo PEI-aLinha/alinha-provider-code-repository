@@ -4,6 +4,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -22,7 +23,9 @@ import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 import org.springframework.web.context.request.RequestContextHolder
 import pt.alinha.coderepository.api.CodeRepositoryApi
+import pt.alinha.coderepository.api.RemediationGuide
 import pt.alinha.coderepository.internal.assistant.CodeRepositoryBriefing
+import pt.alinha.coderepository.internal.assistant.GetCodeRepositoryFixesTool
 import pt.alinha.coderepository.internal.assistant.GetCodeRepositoryStatusTool
 import pt.alinha.core.aigateway.BriefingSection
 import pt.alinha.core.aigateway.BriefingStatus
@@ -38,6 +41,7 @@ import pt.alinha.pluginapi.TenantId
 import pt.alinha.pluginapi.EvidenceCollected
 import pt.alinha.pluginapi.EvidenceOutcome
 import pt.alinha.pluginapi.EvidenceStrength
+import pt.alinha.pluginapi.EvidenceWithdrawn
 import java.time.Instant
 import java.util.UUID
 
@@ -57,6 +61,7 @@ class CodeRepositoryIntegrationTest {
     }
 
     @Autowired private lateinit var mvc: MockMvc
+    @Autowired private lateinit var catalogues: pt.alinha.core.compliance.CatalogueRegistry
     @Autowired private lateinit var jdbc: JdbcTemplate
     @Autowired private lateinit var secrets: FakeSecretStore
     @Autowired private lateinit var jobs: FakeJobDispatcher
@@ -66,6 +71,7 @@ class CodeRepositoryIntegrationTest {
     @Autowired private lateinit var tenants: TenantContext
     @Autowired private lateinit var events: ApplicationEvents
     @Autowired private lateinit var statusTool: GetCodeRepositoryStatusTool
+    @Autowired private lateinit var fixesTool: GetCodeRepositoryFixesTool
     @Autowired private lateinit var briefingProvider: CodeRepositoryBriefing
 
     private lateinit var tenant: String
@@ -217,7 +223,8 @@ class CodeRepositoryIntegrationTest {
             jsonPath("$.length()") { value(3) }
             jsonPath("$[0].check") { value("branch_protection") }
             jsonPath("$[0].outcome") { value("PASS") }
-            jsonPath("$[0].controlIds[0]") { value("ID.GA-9-E") }
+            jsonPath("$[0].controlIds.length()") { value(3) }
+            jsonPath("$[0].controlIds[1]") { value("ID.GA-9-E") }
             jsonPath("$[0].strength") { value("TECHNICALLY_VERIFIED") }
             jsonPath("$[1].details.openCriticalOrHigh") { value(2) }
         }
@@ -404,6 +411,127 @@ class CodeRepositoryIntegrationTest {
         call("responsible") { mvc.get(CONNECTION) { it() } }.andExpect { status { isNoContent() } }
     }
 
+    // -- what a collection may claim ----------------------------------------------------------------------------
+
+    @Test
+    fun `a control with a check that could not be read is not announced as satisfied, only its failures`() {
+        connect(repositories = listOf("acme/api", "acme/web"))
+
+        complete(
+            lastJob().id,
+            resultOf(
+                "acme/api" to mapOf("branch_protection" to "PASS", "secret_scanning" to "PASS"),
+                "acme/web" to mapOf("branch_protection" to "UNKNOWN", "secret_scanning" to "FAIL"),
+            ),
+        )
+
+        // branch_protection of acme/web feeds PR.SP-4-S and ID.GA-9-E: nobody can say they are satisfied.
+        assertThat(announcedFor(tenant).map { it.outcome to it.controlIds }).containsExactlyInAnyOrder(
+            EvidenceOutcome.SATISFIED to setOf("PR.SP-4-E"),
+            EvidenceOutcome.NOT_SATISFIED to setOf("PR.SP-4-S", "PR.SP-4-E", "EP.DEV-4"),
+        )
+        // The provider still keeps every result as it was.
+        assertThat(countEvidence()).isEqualTo(4)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        // reason, byDesign as the worker sent it, whether the other checks may still be called satisfied
+        "not_available, true, true",
+        "not_available, , false",
+        "not_available, false, false",
+        "not_available, 'yes', false",
+        "no_permission, , false",
+        "no_access, , false",
+        "not_found, , false",
+        "no_default_branch, , false",
+    )
+    fun `only an unknown that is by design lets the other checks of a control say satisfied`(
+        reason: String, byDesign: String?, satisfied: Boolean,
+    ) {
+        connect()
+        val details = buildMap<String, Any> {
+            put("reason", reason)
+            byDesign?.let { put("byDesign", it.toBooleanStrictOrNull() ?: it) }
+        }
+
+        complete(
+            lastJob().id,
+            collectionResult() + (
+                "repositories" to listOf(
+                    mapOf(
+                        "repository" to "acme/api",
+                        "checks" to listOf(
+                            mapOf("check" to "branch_protection", "outcome" to "PASS", "details" to emptyMap<String, Any>()),
+                            mapOf("check" to "required_reviews", "outcome" to "UNKNOWN", "details" to details),
+                        ),
+                    ),
+                )
+                ),
+        )
+
+        // branch_protection feeds PR.SP-4-S and ID.GA-9-E; the unread required_reviews feeds PR.SP-4-S too.
+        assertThat(announcedFor(tenant).single().controlIds)
+            .isEqualTo(if (satisfied) setOf("PR.SP-4-S", "ID.GA-9-E", "EP.DEV-4") else setOf("ID.GA-9-E"))
+    }
+
+    @Test
+    fun `a collection reaches the essential practices assessment too, with its EP control ids`() {
+        connect()
+
+        complete(lastJob().id, collectionResult())
+
+        val announced = announcedFor(tenant)
+        // dependency_alerts failed: updated software (EP.DEV-1) and the NIS2 vulnerability controls; branch_protection passed.
+        assertThat(announced.map { it.outcome to it.controlIds }).containsExactlyInAnyOrder(
+            EvidenceOutcome.NOT_SATISFIED to setOf("ID.AR-1-B", "ID.AR-7-B", "ID.AR-7-E", "EP.DEV-1"),
+            EvidenceOutcome.SATISFIED to setOf("ID.GA-9-E"),
+        )
+        val stored = jdbc.queryForList(
+            "select mapping_version from coderepository.evidence where tenant_id = ?::uuid", Int::class.java, tenant,
+        ).requireNoNulls()
+        assertThat(stored).isNotEmpty().containsOnly(catalogues.evidenceMappingVersion())
+    }
+
+    @Test
+    fun `a truncated collection announces failures only`() {
+        connect(repositories = emptyList())
+
+        complete(lastJob().id, collectionResult() + ("truncated" to true))
+
+        assertThat(announcedFor(tenant).map { it.outcome }).containsExactly(EvidenceOutcome.NOT_SATISFIED)
+    }
+
+    @Test
+    fun `disconnecting withdraws the evidence`() {
+        connect()
+        complete(lastJob().id, collectionResult())
+
+        call("responsible") { mvc.delete(CONNECTION) { it() } }.andExpect { status { isNoContent() } }
+
+        val withdrawn = withdrawals().single()
+        assertThat(withdrawn.provider).isEqualTo("code-repository")
+        assertThat(withdrawn.occurredAt).isAfterOrEqualTo(announcedFor(tenant).first().occurredAt)
+    }
+
+    @Test
+    fun `replacing every repository or the account withdraws the evidence, keeping some does not`() {
+        connect(repositories = listOf("acme/api", "acme/web"))
+        complete(lastJob().id, collectionResult())
+
+        startedAgo(11)
+        connect(token = null, repositories = listOf("acme/web", "acme/app"))
+        assertThat(withdrawals()).isEmpty()
+
+        complete(lastJob().id, collectionResult(repository = "acme/web"))
+        connect(token = null, repositories = listOf("acme/other"))
+        assertThat(withdrawals()).hasSize(1)
+
+        complete(lastJob().id, collectionResult(repository = "acme/other"))
+        connect(token = null, account = "other", repositories = emptyList())
+        assertThat(withdrawals()).hasSize(2)
+    }
+
     // -- assistant tool (ADR 0023) ------------------------------------------------------------------------------
 
     private fun status(
@@ -457,6 +585,56 @@ class CodeRepositoryIntegrationTest {
         assertThat(status(granted = emptyArray())).isNull()
         assertThat(status(requestTenant = TenantId(UUID.randomUUID()))).isNull()
         assertThat(status(callerTenant = TenantId(UUID.randomUUID()))).isNull()
+    }
+
+    // -- assistant fixes tool (ADR 0023): the guide's advice for what fails, never generated -----------------------
+
+    private fun fixes(
+        granted: Array<String> = arrayOf("code-repository:read"),
+        callerTenant: TenantId = tenantId(),
+        requestTenant: TenantId = tenantId(),
+    ): String? = outsideRequest {
+        val caller = AssistantCaller(
+            callerTenant,
+            object : Permissions { override fun has(resource: String, action: String) = "$resource:$action" in granted },
+            "someone",
+        )
+        tenants.runAs(requestTenant) { fixesTool.call(caller, emptyMap())?.facts }
+    }?.joinToString("\n") { "${it.label}: ${it.value}" }
+
+    @Test
+    fun `get_code_repository_fixes gives the remediation of each failing check, never names or the token`() {
+        connect()
+        complete(lastJob().id, resultOf("acme/api" to mapOf("dependency_alerts" to "FAIL", "secret_scanning" to "FAIL", "branch_protection" to "PASS")))
+
+        val text = fixes()!!
+        val dependency = RemediationGuide.forCheck("dependency_alerts")!!
+
+        assertThat(text).contains("Alertas de dependências: 1 repositório(s) em falha. ${dependency.what} Porquê: ${dependency.why} Como corrigir: ${dependency.how}")
+            .contains("Deteção de segredos: 1 repositório(s) em falha.")
+            .doesNotContain("Proteção do ramo principal")
+            .doesNotContain(TOKEN).doesNotContain("acme").doesNotContain("main")
+        assertThat(text.lines().first()).startsWith("Deteção de segredos")
+    }
+
+    @Test
+    fun `get_code_repository_fixes is null when nothing fails, or nothing is connected`() {
+        assertThat(fixes()).isNull()
+
+        connect()
+        complete(lastJob().id, resultOf("acme/api" to mapOf("branch_protection" to "PASS", "secret_scanning" to "UNKNOWN")))
+
+        assertThat(fixes()).isNull()
+    }
+
+    @Test
+    fun `get_code_repository_fixes is null without permission and for another organization`() {
+        connect()
+        complete(lastJob().id, collectionResult())
+
+        assertThat(fixes(granted = emptyArray())).isNull()
+        assertThat(fixes(requestTenant = TenantId(UUID.randomUUID()))).isNull()
+        assertThat(fixes(callerTenant = TenantId(UUID.randomUUID()))).isNull()
     }
 
     // -- the consultant's briefing (ADR 0024) -------------------------------------------------------------------
@@ -568,6 +746,21 @@ class CodeRepositoryIntegrationTest {
             ),
         ),
     )
+
+    private fun resultOf(vararg repositories: Pair<String, Map<String, String>>): Map<String, Any?> =
+        collectionResult() + (
+            "repositories" to repositories.map { (name, checks) ->
+                mapOf(
+                    "repository" to name,
+                    "checks" to checks.map { (check, outcome) ->
+                        mapOf("check" to check, "outcome" to outcome, "details" to emptyMap<String, Any>())
+                    },
+                )
+            }
+        )
+
+    private fun withdrawals() =
+        events.stream(EvidenceWithdrawn::class.java).filter { it.tenantId.value.toString() == tenant }.toList()
 
     private fun tenantId() = TenantId(UUID.fromString(tenant))
 
