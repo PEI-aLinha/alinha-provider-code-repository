@@ -362,3 +362,28 @@ describe('CodeRepositoryPage', () => {
     await waitFor(() => expect(api).toHaveBeenCalledWith('/code-repository/assignment', expect.objectContaining({ method: 'DELETE' })))
   })
 })
+
+describe('CodeRepositoryPage AI questions', () => {
+  const assistant = {
+    'POST /assistant/conversations': { id: 'c1', messages: [] },
+    'POST /assistant/conversations/c1/messages': { id: 'c1', messages: [{ role: 'assistant', text: 'Resposta da IA.', sources: [], organizationSources: [], notAnswered: false, heldForReview: false, createdAt: '2026-12-14T10:00:00Z' }] },
+  }
+
+  it('sends the question clicked to the assistant, also for someone who can only read', async () => {
+    const api = apiWith({ 'GET /code-repository/connection': CONNECTION, 'GET /code-repository/evidence': EVIDENCE, ...assistant }) as unknown as ReturnType<typeof vi.fn>
+    render(api as unknown as PluginHost['api'], (resource, action) => (resource === 'conversation' && action === 'write') || action === 'read')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'O que é mais urgente?' }))
+
+    expect(await screen.findByText('Resposta da IA.')).toBeInTheDocument()
+    const call = api.mock.calls.find(([path]) => path === '/assistant/conversations/c1/messages')!
+    expect(JSON.parse((call[1] as RequestInit).body as string).text).toMatch(/mais urgente/)
+  })
+
+  it('does not offer it to someone who may not use the assistant', async () => {
+    render(apiWith({ 'GET /code-repository/connection': CONNECTION, 'GET /code-repository/evidence': EVIDENCE }), (resource) => resource !== 'conversation')
+
+    await screen.findByText('Ramo principal protegido')
+    expect(screen.queryByRole('button', { name: 'O que é mais urgente?' })).not.toBeInTheDocument()
+  })
+})

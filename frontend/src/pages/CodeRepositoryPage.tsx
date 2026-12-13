@@ -3,12 +3,19 @@ import { useQuery } from '@tanstack/react-query'
 import { GitBranch } from 'lucide-react'
 import { errorMessage, useApiMutation, useApiQuery, useHost } from '@alinha/plugin-sdk'
 import { Badge, Button, Card, EmptyState, ErrorState, Eyebrow, Modal, Note, PageHeader, SkeletonRows } from '@alinha/ui'
+import { PageAi, type AiQuestion } from '../PageAi'
 import { AssignmentPanel } from '../connection/AssignmentPanel'
 import { ConnectForm } from '../connection/ConnectForm'
 import { EvidenceList } from '../connection/EvidenceList'
 import { InstallAppButton, useAppInstallReturn } from '../connection/GitHubApp'
 import { connectionTitle, errorText, formatDate, formatTime, STATUS_LABEL } from '../connection/labels'
 import { QUERY_KEY, RESOURCE, type Connection, type Evidence, type Setup } from '../connection/types'
+
+/** Questions that fit anyone who may read the results: they explain, they do not assume the right to change anything. */
+const AI_QUESTIONS: readonly [AiQuestion, ...AiQuestion[]] = [
+  { label: 'Explicar estes resultados com IA', question: 'Explica-me, em linguagem simples, o que significam os resultados da verificação do repositório de código da minha organização.' },
+  { label: 'O que é mais urgente?', question: 'Dos resultados da verificação do repositório de código, o que é mais urgente e porquê? Responde com pontos curtos.' },
+]
 
 /** While a collection runs, ask again every few seconds. */
 const POLL_MS = 4000
@@ -100,7 +107,10 @@ export function CodeRepositoryPage() {
             ) : evidence.data.length === 0 ? (
               <p className="text-ink-soft">Os resultados aparecem aqui quando a primeira recolha terminar.</p>
             ) : (
-              <EvidenceList evidence={evidence.data} />
+              <>
+                <PageAi questions={AI_QUESTIONS} className="mb-0" />
+                <EvidenceList evidence={evidence.data} />
+              </>
             )}
           </section>
         </div>
